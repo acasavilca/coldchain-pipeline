@@ -225,6 +225,7 @@ defrost_cycles_with_intervals as (
 )
 
 select
+    {{ dbt_utils.generate_surrogate_key(['d.location_id', 'd.defrost_cycle_id']) }} as defrost_cycle_hk,
     d.* except (ingested_at),
     r.* except (location_id, defrost_cycle_id, ingested_at),
     ref.defrost_termination_reason_name,

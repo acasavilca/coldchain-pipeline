@@ -1,0 +1,352 @@
+version: 2
+
+models:
+  - name: stg_batch_sensors
+    description: "Pallet-level sensor readings (pulp temperature probe, load cell) from raw batch_sensors, typed and renamed. One row per (location_id, batch_id, pallet_slot, tag_name, event_timestamp); the latest-loaded row wins."
+    columns:
+      - name: location_id
+        description: "Facility id (seed_location_details)."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('seed_location_details')
+                field: location_id
+      - name: event_timestamp
+        description: "UTC time of the source event."
+        data_tests:
+          - not_null
+      - name: batch_id
+        description: "Per-location pallet batch counter; not unique across locations."
+        data_tests:
+          - not_null
+
+  - name: stg_compressor_events
+    description: "Compressor on/off events from raw compressor_events. One row per (location_id, event_timestamp); the latest-loaded row wins."
+    columns:
+      - name: location_id
+        description: "Facility id (seed_location_details)."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('seed_location_details')
+                field: location_id
+      - name: event_timestamp
+        description: "UTC time of the source event."
+        data_tests:
+          - not_null
+      - name: switch_reason_code
+        description: "Why the compressor changed state (seed_compressor_switch_reason_reference)."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('seed_compressor_switch_reason_reference')
+                field: compressor_switch_reason_code
+
+  - name: stg_crop_rotation_events
+    description: "Changes of the fruit type stored in the room, from raw crop_rotation_events. One row per (location_id, fruit_type_code, event_timestamp); the latest-loaded row wins."
+    columns:
+      - name: location_id
+        description: "Facility id (seed_location_details)."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('seed_location_details')
+                field: location_id
+      - name: event_timestamp
+        description: "UTC time of the source event."
+        data_tests:
+          - not_null
+      - name: fruit_type_code
+        description: "Fruit type now stored (seed_crop_variety_reference)."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('seed_crop_variety_reference')
+                field: fruit_type_code
+
+  - name: stg_defrost_events
+    description: "Electric defrost controller phase entries from raw defrost_events: one row each time the controller enters a phase. The termination reason is carried on the heat-to-drip row; every other row has 0. One row per (location_id, event_timestamp); the latest-loaded row wins."
+    columns:
+      - name: location_id
+        description: "Facility id (seed_location_details)."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('seed_location_details')
+                field: location_id
+      - name: event_timestamp
+        description: "UTC time of the source event."
+        data_tests:
+          - not_null
+      - name: defrost_phase_code
+        description: "Phase the controller entered (seed_defrost_phase_reference)."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('seed_defrost_phase_reference')
+                field: defrost_phase_code
+      - name: termination_reason_code
+        description: "Raw termination reason: 0 on rows without one, 1 probe, 2 timeout. The -1/-2 codes of the seed are derived downstream."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [0, 1, 2]
+                quote: false
+
+  - name: stg_door_events
+    description: "Door open/close events from raw door_events. One row per (location_id, door_code, event_timestamp); the latest-loaded row wins."
+    columns:
+      - name: location_id
+        description: "Facility id (seed_location_details)."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('seed_location_details')
+                field: location_id
+      - name: event_timestamp
+        description: "UTC time of the source event."
+        data_tests:
+          - not_null
+      - name: door_code
+        description: "Door that changed state (seed_door_reference)."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('seed_door_reference')
+                field: door_code
+
+  - name: stg_downtime_sequence_events
+    description: "Scheduled-downtime sequence events from raw downtime_sequence_events, with the scheduled start, shutdown and ramp-up timestamps converted from epoch milliseconds. One row per (location_id, event_timestamp); the latest-loaded row wins."
+    columns:
+      - name: location_id
+        description: "Facility id (seed_location_details)."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('seed_location_details')
+                field: location_id
+      - name: event_timestamp
+        description: "UTC time of the source event."
+        data_tests:
+          - not_null
+
+  - name: stg_humidifier_events
+    description: "Humidifier disc-count changes from raw humidifier_events. One row per (location_id, event_timestamp); the latest-loaded row wins."
+    columns:
+      - name: location_id
+        description: "Facility id (seed_location_details)."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('seed_location_details')
+                field: location_id
+      - name: event_timestamp
+        description: "UTC time of the source event."
+        data_tests:
+          - not_null
+
+  - name: stg_inbound_orders
+    description: "Inbound (receiving) orders from raw inbound_orders. One row per (location_id, order_id, event_timestamp); the latest-loaded row wins."
+    columns:
+      - name: location_id
+        description: "Facility id (seed_location_details)."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('seed_location_details')
+                field: location_id
+      - name: event_timestamp
+        description: "UTC time of the source event."
+        data_tests:
+          - not_null
+      - name: order_id
+        description: "Per-location order counter; not unique across locations."
+        data_tests:
+          - not_null
+      - name: fruit_type_code
+        description: "Fruit type received (seed_crop_variety_reference)."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('seed_crop_variety_reference')
+                field: fruit_type_code
+      - name: assigned_door_code
+        description: "Door assigned to the order (seed_door_reference)."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('seed_door_reference')
+                field: door_code
+      - name: assigned_driver_code
+        description: "Driver profile assigned to the order (seed_driver_reference)."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('seed_driver_reference')
+                field: driver_code
+
+  - name: stg_inbound_pallet_history
+    description: "Pallet state at arrival from raw inbound_pallet_history. One row per (location_id, batch_id, parent_order_id, event_timestamp); the latest-loaded row wins."
+    columns:
+      - name: location_id
+        description: "Facility id (seed_location_details)."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('seed_location_details')
+                field: location_id
+      - name: event_timestamp
+        description: "UTC time of the source event."
+        data_tests:
+          - not_null
+      - name: batch_id
+        description: "Per-location pallet batch counter; not unique across locations."
+        data_tests:
+          - not_null
+      - name: parent_order_id
+        description: "Inbound order that brought the pallet (checked per location in tests/assert_inbound_pallet_parent_order_exists.sql)."
+      - name: quality_grade
+        description: "Quality grade at arrival."
+        data_tests:
+          - not_null
+
+  - name: stg_lp_trip_events
+    description: "Low-pressure switch trip and reset events from raw lp_trip_events. One row per (location_id, event_timestamp); the latest-loaded row wins."
+    columns:
+      - name: location_id
+        description: "Facility id (seed_location_details)."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('seed_location_details')
+                field: location_id
+      - name: event_timestamp
+        description: "UTC time of the source event."
+        data_tests:
+          - not_null
+
+  - name: stg_outbound_orders
+    description: "Outbound (dispatch) orders from raw outbound_orders. One row per (location_id, order_id, event_timestamp); the latest-loaded row wins."
+    columns:
+      - name: location_id
+        description: "Facility id (seed_location_details)."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('seed_location_details')
+                field: location_id
+      - name: event_timestamp
+        description: "UTC time of the source event."
+        data_tests:
+          - not_null
+      - name: order_id
+        description: "Per-location order counter; not unique across locations."
+        data_tests:
+          - not_null
+      - name: fruit_type_code
+        description: "Fruit type requested (seed_crop_variety_reference)."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('seed_crop_variety_reference')
+                field: fruit_type_code
+      - name: assigned_door_code
+        description: "Door assigned to the order (seed_door_reference)."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('seed_door_reference')
+                field: door_code
+      - name: assigned_driver_code
+        description: "Driver profile assigned to the order (seed_driver_reference)."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('seed_driver_reference')
+                field: driver_code
+      - name: dispatch_type_code
+        description: "Kind of dispatch (seed_dispatch_type_reference)."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('seed_dispatch_type_reference')
+                field: dispatch_type_code
+
+  - name: stg_outbound_pallet_history
+    description: "Pallet state at dispatch from raw outbound_pallet_history. One row per (location_id, batch_id, parent_order_id, event_timestamp); the latest-loaded row wins."
+    columns:
+      - name: location_id
+        description: "Facility id (seed_location_details)."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('seed_location_details')
+                field: location_id
+      - name: event_timestamp
+        description: "UTC time of the source event."
+        data_tests:
+          - not_null
+      - name: batch_id
+        description: "Per-location pallet batch counter; not unique across locations."
+        data_tests:
+          - not_null
+      - name: parent_order_id
+        description: "Outbound order the pallet left on (checked per location in tests/assert_outbound_pallet_parent_order_exists.sql)."
+      - name: quality_grade
+        description: "Quality grade at dispatch."
+        data_tests:
+          - not_null
+
+  - name: stg_refrigerant_rotation_events
+    description: "Changes of the active refrigerant from raw refrigerant_rotation_events. One row per (location_id, refrigerant_code, event_timestamp); the latest-loaded row wins."
+    columns:
+      - name: location_id
+        description: "Facility id (seed_location_details)."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('seed_location_details')
+                field: location_id
+      - name: event_timestamp
+        description: "UTC time of the source event."
+        data_tests:
+          - not_null
+      - name: refrigerant_code
+        description: "Refrigerant now active (seed_refrigerant_physical_constants)."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('seed_refrigerant_physical_constants')
+                field: refrigerant_code
+
+  - name: stg_telemetry
+    description: "Room and refrigeration-cycle sensor readings (100 ms grid, long format: one row per tag and timestamp) from raw telemetry, typed and renamed. One row per (location_id, tag_name, event_timestamp); the latest-loaded row wins. About 16 GB: column tests live on the source, tagged expensive."
+
+  - name: stg_weather
+    description: "Hourly Open-Meteo weather per location from raw weather_data. Relative humidity is converted to a 0-1 fraction (ambient_rh_frac) and surface pressure from hPa to Pa (ambient_pressure_pa). One row per (location_id, event_timestamp); the latest-loaded row wins."
+    columns:
+      - name: location_id
+        description: "Facility id (seed_location_details)."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('seed_location_details')
+                field: location_id
+      - name: event_timestamp
+        description: "UTC time of the source event."
+        data_tests:
+          - not_null

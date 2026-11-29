@@ -1,0 +1,136 @@
+version: 2
+
+models:
+  - name: int_batch_conditions
+    description: "Running per-batch temperature-band state by day (time in/out of band, excursion durations, Welford mean/variance accumulators, unknown time). Incremental by state_day; carries the previous day's state forward."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [location_id, batch_id, state_day]
+    columns:
+      - name: location_id
+        description: "Facility identifier; foreign key to dim_geographic_details."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_geographic_details')
+                field: location_id
+      - name: batch_id
+        description: "Per-location batch counter; unique only together with location_id."
+        data_tests:
+          - not_null
+      - name: state_day
+        description: "Day of the running state (partition column)."
+        data_tests:
+          - not_null
+
+  - name: int_batch_sensor_gap_filled
+    description: "Batch sensor readings with short gaps forward-filled up to the polling-interval multiple; fill_status marks each value real, forward_filled or unknown."
+
+  - name: int_batch_sensors_sparse_pivot
+    description: "Batch sensor tags pivoted to columns on the quantised timestamp grid, per location, batch and pallet slot, with cadence-filled flags."
+
+  - name: int_batch_sensors_with_room_conditions
+    description: "Pivoted batch sensors joined to the forward-filled room telemetry (temperature, humidity, CO2, O2, air supply/return) on the quantised timestamp."
+
+  - name: int_compressor_events_detailed
+    description: "Compressor cycles expanded into off, stabilizing and steady phases with phase start/end timestamps."
+
+  - name: int_compressor_events_enriched
+    description: "Compressor raw events with per-location cycle ids (new id on duplicate rows), next-event timestamps, durations, anomaly and orphan-cycle flags."
+
+  - name: int_crop_rotation_events_enriched
+    description: "Fruit-type rotation events per location with next-event timestamp and an anomaly flag for repeated fruit type."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [location_id, event_timestamp]
+
+  - name: int_defrost_events_enriched
+    description: "Defrost phase events with cycle ids (split on gaps), phase start/end timestamps, termination reason and missing-row flags."
+
+  - name: int_defrost_recovery_events
+    description: "Per defrost cycle: when room temperature returned in spec after the defrost ended, for cycles that ended out of spec."
+
+  - name: int_door_events_enriched
+    description: "Door open/close events with opening ids, open-door count per location, row durations, and anomaly and orphan-opening flags."
+
+  - name: int_door_recovery_events
+    description: "Per door close: when room temperature returned in spec, for door closes that left the room out of spec."
+
+  - name: int_downtime_enriched
+    description: "Downtime sequences expanded into phases (pre_shutdown, shutdown, ramp_up, normal) with phase start and end timestamps."
+
+  - name: int_downtime_windows
+    description: "One row per downtime sequence per location with scheduled start, shutdown, ramp-up start and ramp-up end timestamps."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [location_id, downtime_seq_id]
+
+  - name: int_facility_events_forward_filled
+    description: "Facility state and sensor columns forward-filled on the quantised grid; each day is seeded from the previous day's checkpoint."
+
+  - name: int_facility_events_joined
+    description: "Quantised telemetry joined to the state-transitions timeline (compressor, humidifier, doors, defrost, downtime, excursions) per location and timestamp."
+
+  - name: int_humidifier_cycles
+    description: "One row per humidifier cycle per location with on/off durations, start/end timestamps and an anomaly flag."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [location_id, cycle_id]
+
+  - name: int_humidifier_events_enriched
+    description: "Humidifier events with disc counts, capacity utilisation, cycle ids, durations and anomaly and orphan-cycle flags."
+
+  - name: int_inventory_balance
+    description: "Arrival and dispatch events per location with running net-mass and box balances."
+
+  - name: int_lp_trip_events_enriched
+    description: "Low-pressure switch events with trip episode ids, trip counts and anomaly flags."
+
+  - name: int_lp_trip_recovery_events
+    description: "Per low-pressure trip switch-off: when room temperature returned in spec, for trips that left the room out of spec."
+
+  - name: int_order_fulfillment
+    description: "Outbound orders joined to the pallet history: mass and boxes shipped, worst grade shipped, distinct batches used."
+
+  - name: int_pallet_history_enriched
+    description: "Inbound pallet history joined to outbound dispatches, with dwell time, grade at arrival and dispatch, cumulative dispatched mass and shelf-life overrun."
+
+  - name: int_refrigerant_rotation_events_enriched
+    description: "Refrigerant rotation events per location with next-event timestamp and an anomaly flag for repeated refrigerant."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [location_id, event_timestamp]
+
+  - name: int_room_temperature_compliance_readings
+    description: "Room temperature readings labelled in_spec, out_of_spec, downtime or unknown, with the defrost, door and low-pressure context at each reading."
+
+  - name: int_state_transitions_timeline
+    description: "Full outer join of all state-change sources (compressor, humidifier, doors, crop and refrigerant rotation, excursions, downtime, defrost, LP trips) on location and quantised timestamp."
+
+  - name: int_telemetry_derived
+    description: "Quantised, forward-filled telemetry with derived physical quantities (dew point, pressures, superheat, COP inputs). 864,000 rows per location-day."
+
+  - name: int_telemetry_forward_filled
+    description: "Quantised telemetry sensors forward-filled within the day, seeded from the previous day's checkpoint; fill status per sensor."
+
+  - name: int_telemetry_sensor_gap_filled
+    description: "Raw telemetry sensor readings with short gaps forward-filled up to the polling-interval multiple; fill_status marks real, forward_filled or unknown."
+
+  - name: int_telemetry_sparse_pivot
+    description: "Telemetry sensor tags pivoted to columns on the quantised timestamp grid, one row per location and timestamp."
+
+  - name: int_temperature_excursion_events_enriched
+    description: "Temperature compliance phases (in spec, out of spec, unknown) with excursion ids, overlap flags for defrost, door and LP trip, and a primary cause."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [location_id, excursion_id, phase_seq]
+
+  - name: int_temperature_telemetry_labeled
+    description: "Room temperature telemetry labelled with the state context (defrost phase, door count, LP trip) as of each reading."

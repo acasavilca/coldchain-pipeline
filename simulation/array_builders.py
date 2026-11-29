@@ -343,6 +343,8 @@ def build_equipment_configurations_vectors(
     v_float64[IDX_EQ_DT_OVER_COMPRESSOR_TAU_COOL_SEC] = dt_engine_sec / max(v_float64[IDX_EQ_COMPRESSOR_TAU_COOL_SEC], SAFE_FLOOR)
 
     # --- Evaporator (equipment-only) ---
+    evap_fan_id_key = str(evap["metadata"]["fan_id"])
+    evap_fan = equipment_catalog["fans"][evap_fan_id_key]
     v_float64[IDX_EQ_EVAP_MASS_METAL_KG] = evap["metal_mass_kg"]
     v_float64[IDX_EQ_CP_HX_METAL_J_KG_K] = cp_metal
     v_float64[IDX_EQ_EVAP_THERMAL_MASS_METAL] = evap["metal_mass_kg"] * cp_metal
@@ -353,6 +355,7 @@ def build_equipment_configurations_vectors(
     v_float64[IDX_EQ_EVAP_FLOOR_AIRFLOW_M3_S] = v_float64[IDX_EQ_EVAP_NOMINAL_AIRFLOW_M3_S] * 0.005
     v_float64[IDX_EQ_EVAP_PRESSURE_DROP_PA] = evap["coil_nominal_pressure_drop_pa"]   # kept for frost blockage (Phase 3)
     v_float64[IDX_EQ_EVAP_FAN_POWER_RATED_W] = evap["number_of_fans"] * evap["fan_power_each_w"]
+    v_float64[IDX_EQ_EVAP_FAN_POWER_OVER_RHO_RATED] = v_float64[IDX_EQ_EVAP_FAN_POWER_RATED_W] / evap_fan["metadata"]["air_density_kg_m3"]
     v_float64[IDX_EQ_EVAP_FAN_TAU_LAG_SEC] = evap["fan_inertia_time_constant_sec"]
     v_float64[IDX_EQ_DT_OVER_EVAP_FAN_TAU_LAG_SEC] = dt_engine_sec / max(v_float64[IDX_EQ_EVAP_FAN_TAU_LAG_SEC], SAFE_FLOOR)
     v_float64[IDX_EQ_VELOCITY_EXPONENT_UA_COIL_EVAP_AIR_SIDE] = evap["air_side_ua_velocity_exponent"]
@@ -830,7 +833,7 @@ def build_fruit_parameter_arrays(facility_cfg: Union[Dict[str, Any], str, Path] 
         yearly_weights_dict = crop["historical_yearly_trend_weights"]
         yearly_weights = [yearly_weights_dict[k] for k in sorted(yearly_weights_dict, key=int)]
         yearly_map_len = fruit_params_int64_matrix[code, IDX_FRUIT_PARAM_YEARLY_MAP_LEN]
-        grading_scale_len = fruit_params_int64_matrix[code, IDX_FRUIT_PARAM_RESP_CURVE_TRUE_LEN]
+        grading_scale_len = fruit_params_int64_matrix[code, IDX_FRUIT_PARAM_GRADING_SCALE_LEN]
 
         base_quality_grade_probs_matrix[code, :grading_scale_len, IDX_FRUIT_BASE_QUALITY_DISTRIBUTION] = np.asarray(
             crop["base_quality_grade_distribution_probs"], dtype=np.float64
@@ -976,15 +979,17 @@ def build_complete_thermodynamic_refrigerant_pool(
 
         # --- Evaporator rated UA + refrigerant-side inverse ---
         r_e = _rating_for_fluid(evap, fluid_name, "Evaporator")
-        ua_evap = calculate_ua_coil_rated(r_e["capacity_w"], evap_airflow_m3_s, r_e["air_inlet_temp_c"], r_e["delta_t1_k"], r_e["wet_factor"])
+        ua_evap, rho_air_evap_rated = calculate_ua_coil_rated(r_e["capacity_w"], evap_airflow_m3_s, r_e["air_inlet_temp_c"], r_e["delta_t1_k"], r_e["wet_factor"])
         scalar_parameters_matrix[row_idx, IDX_REFRIG_SCALAR_UA_COIL_EVAP_RATED] = ua_evap
+        scalar_parameters_matrix[row_idx, IDX_REFRIG_SCALAR_RHO_AIR_EVAP_RATED] = rho_air_evap_rated
         scalar_parameters_matrix[row_idx, IDX_REFRIG_SCALAR_INV_UA_COIL_EVAP_REFRIG_SIDE] = 1.0 / max(ua_evap * evap["ua_internal_scale"], SAFE_FLOOR)
 
         # --- Condenser rated UA + refrigerant-side inverse ---
         r_c = _rating_for_fluid(cond, fluid_name, "Condenser")
-        ua_cond = calculate_ua_coil_rated(r_c["capacity_w"], cond_airflow_m3_s, r_c["air_inlet_temp_c"], r_c["delta_t_k"], r_c["wet_factor"])
+        ua_cond, rho_air_cond_rated = calculate_ua_coil_rated(r_c["capacity_w"], cond_airflow_m3_s, r_c["air_inlet_temp_c"], r_c["delta_t_k"], r_c["wet_factor"])
         inv_ua_cond_refrig = 1.0 / max(ua_cond * cond["ua_internal_scale"], SAFE_FLOOR)
         scalar_parameters_matrix[row_idx, IDX_REFRIG_SCALAR_UA_COIL_COND_RATED] = ua_cond
+        scalar_parameters_matrix[row_idx, IDX_REFRIG_SCALAR_RHO_AIR_COND_RATED] = rho_air_cond_rated
         scalar_parameters_matrix[row_idx, IDX_REFRIG_SCALAR_INV_UA_COIL_COND_REFRIG_SIDE] = inv_ua_cond_refrig
         scalar_parameters_matrix[row_idx, IDX_REFRIG_SCALAR_TWO_OVER_UA_COIL_COND_REFRIG_SIDE] = 2.0 * inv_ua_cond_refrig
 

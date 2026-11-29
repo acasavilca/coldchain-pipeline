@@ -6,7 +6,7 @@
         'data_type': 'date',
         'granularity': 'day'
     },
-    cluster_by=['location_id', 'active_fruit_type_code']
+    cluster_by=['location_id', 'primary_fruit_type_code']
 ) }}
 
 
@@ -63,9 +63,7 @@
 with crop_variety as (
     select
         fruit_type_code,
-        fruit_name,
-        refrigeration_target_t_setpoint_c,
-        refrigeration_target_rh_setpoint_fraction
+        fruit_name
     from {{ ref('dim_crop_variety') }}
 ),
 
@@ -174,17 +172,38 @@ lp_trip_recovery_by_hour as (
     group by 1, 2
 ),
 
+fruit_by_hour as (
+    select
+        sub.location_id,
+        sub.reading_hour_utc,
+        array_agg(
+            struct(sub.fruit_type_code, sub.fruit_name, sub.reading_count)
+            order by sub.reading_count desc, sub.fruit_type_code asc
+        ) as fruits_active
+    from (
+        select
+            te.location_id,
+            te.active_fruit_type_code as fruit_type_code,
+            timestamp_trunc(te.quantized_event_ts, hour) as reading_hour_utc,
+            f.fruit_name,
+            count(*) as reading_count
+        from telemetry_enriched as te
+        left join crop_variety as f
+            on te.active_fruit_type_code = f.fruit_type_code
+        group by 1, 2, 3, 4
+    ) as sub
+    group by 1, 2
+),
 joined as (
     select
         te.location_id,
         loc.region,
         loc.country_name,
         loc.iana_timezone,
-        te.active_fruit_type_code,
         timestamp_trunc(te.quantized_event_ts, hour) as reading_hour_utc,
 
         min(timestamp_trunc(datetime(te.quantized_event_ts, loc.iana_timezone), hour)) as reading_hour_local,
-
+        count(*) as total_reading_count,
         avg(te.t_room_c) as avg_t_room_c,
         avg(te.rh_room_frac) as avg_rh_room_frac,
         stddev(te.rh_room_frac) as stddev_rh_room_frac,
@@ -244,16 +263,18 @@ joined as (
     from telemetry_enriched as te
     inner join location_details as loc
         on te.location_id = loc.location_id
-    group by 1, 2, 3, 4, 5, 6
+    group by 1, 2, 3, 4, 5
 )
 
 select
-    {{ dbt_utils.generate_surrogate_key(['j.location_id', 'j.active_fruit_type_code', 'j.reading_hour_utc']) }} as room_conditions_hk,
+    {{ dbt_utils.generate_surrogate_key(['j.location_id', 'j.reading_hour_utc']) }} as room_conditions_hk,
     j.location_id,
-    j.active_fruit_type_code,
-    crop.fruit_name as active_fruit_name,
     j.reading_hour_utc,
     j.reading_hour_local,
+    fh.fruits_active,
+    fh.fruits_active[offset(0)].fruit_type_code as primary_fruit_type_code,
+    fh.fruits_active[offset(0)].fruit_name as primary_fruit_name,
+    array_length(fh.fruits_active) > 1 as is_fruit_transition_hour,
     j.avg_t_room_c,
     j.avg_rh_room_frac,
     j.stddev_rh_room_frac,
@@ -310,7 +331,7 @@ select
     lph.avg_setpoint_recovery_sec as avg_setpoint_recovery_sec_after_lp_trip_reset,
     coalesce(lph.disruptive_lp_trip_reset_count, 0) as disruptive_lp_trip_reset_count,
     coalesce(lph.lp_trip_reset_with_recovery_count, 0) as lp_trip_reset_with_recovery_count,
-
+    j.total_reading_count as total_reading_count_per_hour,
     -- Metadata & Partitions
     j.region,
     j.country_name,
@@ -346,5 +367,7 @@ left join weather_by_hour as wh
     on
         j.location_id = wh.location_id
         and j.reading_hour_utc = wh.weather_hour_utc
-left join crop_variety as crop
-    on j.active_fruit_type_code = crop.fruit_type_code
+inner join fruit_by_hour as fh
+    on
+        j.location_id = fh.location_id
+        and j.reading_hour_utc = fh.reading_hour_utc

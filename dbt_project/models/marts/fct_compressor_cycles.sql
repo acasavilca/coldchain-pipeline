@@ -198,6 +198,7 @@ compressor_cycles_with_intervals as (
 )
 
 select
+    {{ dbt_utils.generate_surrogate_key(['c.location_id', 'c.cycle_id']) }} as compressor_cycle_hk,
     c.* except (ingested_at, off_phase, stabilizing_phase, steady_state_phase),
     -- Phase timestamps (UTC)
     c.stabilizing_phase.start_ts as on_start_ts,

@@ -1,0 +1,470 @@
+version: 2
+
+models:
+  - name: fct_compressor_cycles
+    description: "One row per compressor on/off cycle per location, with start/stop reasons, on-duration and duty cycle. Open and orphan cycles are flagged, not dropped."
+    columns:
+      - name: compressor_cycle_hk
+        description: "Surrogate hash key (location_id, cycle_id)."
+        data_tests:
+          - unique
+          - not_null
+      - name: location_id
+        description: "Facility identifier; foreign key to dim_geographic_details."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_geographic_details')
+                field: location_id
+      - name: cycle_id
+        description: "Per-location compressor cycle counter. A repeated raw row gets a new id (duplicate-id rule)."
+        data_tests:
+          - not_null
+      - name: compressor_cycle_start_ts
+        description: "Timestamp of the first row of the cycle."
+        data_tests:
+          - not_null
+      - name: on_start_ts
+        description: "Timestamp at which the compressor switched on in this cycle."
+        data_tests:
+          - not_null
+      - name: switch_on_reason_code
+        description: "Why the compressor switched on; code from seed_compressor_switch_reason_reference."
+        data_tests:
+          - not_null
+          - dbt_utils.relationships_where:
+              arguments:
+                to: ref('seed_compressor_switch_reason_reference')
+                field: compressor_switch_reason_code
+                to_condition: "compressor_switch_reason_name = 'thermostat'"
+      - name: switch_off_reason_code
+        description: "Why the compressor switched off; code from seed_compressor_switch_reason_reference (thermostat, defrost, downtime, low-pressure trip, airflow interlock). Null while the cycle is open."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('seed_compressor_switch_reason_reference')
+                field: compressor_switch_reason_code
+      - name: per_cycle_duty_cycle_pct
+        description: "Compressor on-time as a percentage of the cycle duration (0-100)."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 100
+      - name: on_duration_sec
+        description: "Seconds from the start of the stabilizing phase to the compressor switching off."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+      - name: compressor_cycle_duration_sec
+        description: "Seconds from the start of the stabilizing phase to the end of the off phase."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+
+  - name: fct_defrost_cycles
+    description: "One row per defrost cycle per location (phases 1-5: pre-defrost through drip), with phase timestamps, durations and termination reason. Cycles with no phase 1-5 row are excluded."
+    columns:
+      - name: defrost_cycle_hk
+        description: "Surrogate hash key (location_id, defrost_cycle_id)."
+        data_tests:
+          - unique
+          - not_null
+      - name: location_id
+        description: "Facility identifier; foreign key to dim_geographic_details."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_geographic_details')
+                field: location_id
+      - name: defrost_cycle_id
+        description: "Per-location defrost cycle counter."
+        data_tests:
+          - not_null
+      - name: defrost_cycle_start_ts
+        description: "Timestamp of the first defrost row of the cycle."
+        data_tests:
+          - not_null
+      - name: defrost_start_ts
+        description: "Start of the active defrost (phase 1). Null when the cycle has missing rows."
+        data_tests:
+          - not_null:
+              config:
+                where: "not has_missing_rows"
+      - name: termination_reason_code
+        description: "How the defrost ended; code from seed_defrost_termination_reason_reference. Derived downstream of the raw 1/2 codes."
+        data_tests:
+          - dbt_utils.relationships_where:
+              arguments:
+                to: ref('seed_defrost_termination_reason_reference')
+                field: defrost_termination_reason_code
+      - name: total_defrost_duration_sec
+        description: "Seconds from defrost start (phase 1) to defrost end."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+      - name: heat_duration_sec
+        description: "Seconds spent in the heat phase (phase 3)."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+
+  - name: fct_lp_trip_episodes
+    description: "One row per low-pressure switch trip episode per location, with trip start/end and recovery timing."
+    columns:
+      - name: low_p_trip_episode_hk
+        description: "Surrogate hash key (location_id, low_p_trip_episode_id)."
+        data_tests:
+          - unique
+          - not_null
+      - name: location_id
+        description: "Facility identifier; foreign key to dim_geographic_details."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_geographic_details')
+                field: location_id
+      - name: low_p_trip_episode_id
+        description: "Per-location low-pressure trip episode counter."
+        data_tests:
+          - not_null
+      - name: low_p_trip_episode_start_ts
+        description: "Timestamp at which the low-pressure switch tripped."
+        data_tests:
+          - not_null
+
+  - name: fct_compressor_performance
+    description: "Steady-state compressor performance readings (pressures, power, COP, volumetric efficiency) per location and timestamp, joined to the active refrigerant, fruit and compressor model."
+    columns:
+      - name: location_id
+        description: "Facility identifier; foreign key to dim_geographic_details."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_geographic_details')
+                field: location_id
+      - name: reading_ts
+        description: "Timestamp of the reading on the telemetry grid."
+        data_tests:
+          - not_null
+      - name: active_refrigerant_code
+        description: "Refrigerant in service at the reading; foreign key to dim_operating_constants."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_operating_constants')
+                field: refrigerant_code
+      - name: active_fruit_type_code
+        description: "Fruit type stored at the reading; foreign key to dim_crop_variety."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_crop_variety')
+                field: fruit_type_code
+      - name: compressor_pressure_ratio
+        description: "Discharge-to-suction pressure ratio (always >= 1)."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 1
+      - name: compressor_eta_volumetric
+        description: "Volumetric efficiency of the compressor, 0-1."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 1
+
+  - name: fct_orders
+    description: "Inbound and outbound order events in one table, one row per order event, keyed by event type."
+    columns:
+      - name: order_event_hk
+        description: "Surrogate hash key of (location_id, order_id, event_type)."
+        data_tests:
+          - unique
+          - not_null
+      - name: location_id
+        description: "Facility identifier; foreign key to dim_geographic_details."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_geographic_details')
+                field: location_id
+      - name: order_id
+        description: "Per-location order counter; unique only together with location_id."
+        data_tests:
+          - not_null
+      - name: event_type
+        description: "inbound or outbound."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['inbound', 'outbound']
+      - name: event_timestamp
+        description: "Timestamp of the order event."
+        data_tests:
+          - not_null
+      - name: fruit_type_code
+        description: "Fruit type; foreign key to dim_crop_variety."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_crop_variety')
+                field: fruit_type_code
+      - name: assigned_door_code
+        description: "Dock door assigned to the order; foreign key to dim_door."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_door')
+                field: door_code
+      - name: assigned_driver_code
+        description: "Driver assigned to the order; foreign key to dim_driver."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_driver')
+                field: driver_code
+      - name: dispatch_type_code
+        description: "Dispatch type (outbound only); foreign key to dim_dispatch_type."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_dispatch_type')
+                field: dispatch_type_code
+
+  - name: fct_room_conditions_hourly
+    description: "Hourly room-condition summary per location: time fractions in spec, in defrost, with a door open or with the low-pressure switch tripped, plus mean humidity."
+    columns:
+      - name: room_conditions_hk
+        description: "Surrogate hash key of (location_id, reading_hour_utc)."
+        data_tests:
+          - unique
+          - not_null
+      - name: location_id
+        description: "Facility identifier; foreign key to dim_geographic_details."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_geographic_details')
+                field: location_id
+      - name: reading_hour_utc
+        description: "Start of the UTC hour summarised."
+        data_tests:
+          - not_null
+      - name: primary_fruit_type_code
+        description: "Fruit type stored at the reading; foreign key to dim_crop_variety."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_crop_variety')
+                field: fruit_type_code
+      - name: pct_time_in_temp_spec
+        description: "Percentage of the hour with room temperature in spec (0-100)."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 100
+      - name: pct_time_defrost
+        description: "Percentage of the hour in defrost (0-100)."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 100
+      - name: pct_time_any_door_open
+        description: "Percentage of the hour with any door open (0-100)."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 100
+      - name: pct_time_low_p_switch_tripped
+        description: "Percentage of the hour with the low-pressure switch tripped (0-100)."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 100
+      - name: avg_rh_room_frac
+        description: "Mean room relative humidity as a fraction (0-1)."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 1
+
+  - name: fct_outbound_orders_fullfillment
+    description: "One row per outbound order with fulfilment totals (mass, boxes, batches used) and the worst quality grade shipped versus the minimum requested."
+    columns:
+      - name: order_fulfillment_hk
+        description: "Surrogate hash key of (location_id, outbound_order_id)."
+        data_tests:
+          - unique
+          - not_null
+      - name: location_id
+        description: "Facility identifier; foreign key to dim_geographic_details."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_geographic_details')
+                field: location_id
+      - name: outbound_order_id
+        description: "Per-location outbound order counter."
+        data_tests:
+          - not_null
+      - name: order_ts
+        description: "Timestamp of the outbound order."
+        data_tests:
+          - not_null
+      - name: fruit_type_code
+        description: "Fruit type; foreign key to dim_crop_variety."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_crop_variety')
+                field: fruit_type_code
+      - name: assigned_driver_code
+        description: "Driver assigned to the order; foreign key to dim_driver."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_driver')
+                field: driver_code
+      - name: dispatch_type_code
+        description: "Dispatch type (outbound only); foreign key to dim_dispatch_type."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_dispatch_type')
+                field: dispatch_type_code
+      - name: minimum_grade_requested
+        description: "Lowest quality grade the customer accepts; grade codes are per fruit type."
+        data_tests:
+          - composite_relationships:
+              arguments:
+                to: ref('seed_fruit_quality_grading_reference')
+                field: quality_grade_code
+                by_column: fruit_type_code
+                to_by_column: fruit_type_code
+      - name: worst_grade_shipped
+        description: "Worst quality grade among the pallets shipped (0 best, n worst)."
+        data_tests:
+          - composite_relationships:
+              arguments:
+                to: ref('seed_fruit_quality_grading_reference')
+                field: quality_grade_code
+                by_column: fruit_type_code
+                to_by_column: fruit_type_code
+
+  - name: fct_pallet_movements
+    description: "One row per pallet movement (arrival with each dispatch), with dwell time, quality grade at arrival and at dispatch, and mass loss estimates."
+    data_tests:
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "quality_grade_at_dispatch >= quality_grade_at_arrival"
+    columns:
+      - name: pallet_movement_hk
+        description: "Surrogate hash key of (location_id, batch_id, dispatch sequence number); one row per batch dispatch, or per batch when undispatched."
+        data_tests:
+          - unique
+          - not_null
+      - name: location_id
+        description: "Facility identifier; foreign key to dim_geographic_details."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_geographic_details')
+                field: location_id
+      - name: batch_id
+        description: "Per-location batch counter; unique only together with location_id."
+        data_tests:
+          - not_null
+      - name: arrival_ts
+        description: "Timestamp at which the batch arrived."
+        data_tests:
+          - not_null
+      - name: fruit_type_code
+        description: "Fruit type; foreign key to dim_crop_variety."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_crop_variety')
+                field: fruit_type_code
+      - name: quality_grade_at_arrival
+        description: "Quality grade at arrival; grade codes are per fruit type."
+        data_tests:
+          - composite_relationships:
+              arguments:
+                to: ref('seed_fruit_quality_grading_reference')
+                field: quality_grade_code
+                by_column: fruit_type_code
+                to_by_column: fruit_type_code
+      - name: quality_grade_at_dispatch
+        description: "Quality grade at dispatch; never better than at arrival."
+        data_tests:
+          - composite_relationships:
+              arguments:
+                to: ref('seed_fruit_quality_grading_reference')
+                field: quality_grade_code
+                by_column: fruit_type_code
+                to_by_column: fruit_type_code
+
+  - name: fct_batch_conditions
+    description: "One row per batch (location_id, batch_id): ledger facts at arrival joined to the latest running temperature-band state from int_batch_conditions (time in/out of band, excursion durations, variance, unknown time)."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [location_id, batch_id]
+    columns:
+      - name: location_id
+        description: "Facility identifier; foreign key to dim_geographic_details."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_geographic_details')
+                field: location_id
+      - name: batch_id
+        description: "Per-location batch counter; unique only together with location_id."
+        data_tests:
+          - not_null
+      - name: fruit_type_code
+        description: "Fruit type of the batch; foreign key to dim_crop_variety."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_crop_variety')
+                field: fruit_type_code
+      - name: arrival_ts
+        description: "Timestamp at which the batch arrived."
+        data_tests:
+          - not_null
+      - name: variance_temp
+        description: "Population variance of pulp temperature over the batch (m2 / n). Null when the batch has no temperature readings."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: -0.000000001
+      - name: unknown_time_pct
+        description: "Percentage of the batch's monitored time with no reliable temperature (0-100)."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 100

@@ -8,6 +8,12 @@ seeds:
         compressor_model_code: string
         compressor_displacement_m3_rev: float64
         compressor_speed_hz: float64
+    columns:
+      - name: compressor_model_code
+        description: "Compressor model."
+        data_tests:
+          - unique
+          - not_null
 
   - name: seed_compressor_rating_conditions
     description: "Compressor rating conditions from datasheet"
@@ -20,6 +26,23 @@ seeds:
         rated_subcooling_k: float64
         lp_trip_cut_out_bar: float64
         lp_trip_cut_in_bar: float64
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [compressor_model_code, refrigerant_code]
+    columns:
+      - name: compressor_model_code
+        description: "Compressor model."
+        data_tests:
+          - not_null
+      - name: refrigerant_code
+        description: "Refrigerant code."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('seed_refrigerant_physical_constants')
+                field: refrigerant_code
 
   - name: seed_refrigerant_physical_constants
     description: "Refrigerant scalar constants."
@@ -28,6 +51,16 @@ seeds:
         refrigerant_code: int64
         refrigerant_name: string
         gamma_refrigerant: float64
+    columns:
+      - name: refrigerant_code
+        description: "Refrigerant code (0 R404A, 1 R134a)."
+        data_tests:
+          - unique
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [0, 1]
+                quote: false
 
   - name: seed_rated_mass_flow_curve
     description: "Polynomial coefficients and bounds describing refrigerant mass flow behaviors."
@@ -40,6 +73,19 @@ seeds:
         fit_type: string
         coefficients: string  # Stored as string/text representation of an array
         bounds: string        # Stored as string/text representation of an array
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [compressor_model_code, refrigerant_code, curve_name]
+    columns:
+      - name: refrigerant_code
+        description: "Refrigerant code."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('seed_refrigerant_physical_constants')
+                field: refrigerant_code
 
   - name: seed_refrigerant_saturation_curves
     description: "Thermodynamic saturation curves, Antoine equations, and enthalpy coefficients."
@@ -51,6 +97,19 @@ seeds:
         fit_type: string
         coefficients: string  # Stored as string/text representation of an array
         bounds: string        # Stored as string/text representation of an array
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [refrigerant_code, curve_name]
+    columns:
+      - name: refrigerant_code
+        description: "Refrigerant code."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('seed_refrigerant_physical_constants')
+                field: refrigerant_code
 
   - name: seed_crop_variety_reference
     description: "Biological shelf life and target setpoints for monitored crop varieties."
@@ -68,6 +127,50 @@ seeds:
         heat_risk_threshold_c: float64
         box_packaging_tare_mass_kg: float64
         pallet_structural_base_tare_mass_kg: float64
+        pulp_target_tolerance_c: float64
+    columns:
+      - name: fruit_type_code
+        description: "Fruit type code (0 blueberry, 1 avocado)."
+        data_tests:
+          - unique
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [0, 1]
+                quote: false
+      - name: fruit_name
+        description: "Fruit name."
+        data_tests:
+          - not_null
+
+  - name: seed_fruit_quality_grading_reference
+    description: "Quality grade scale per fruit. Grade 0 is the best; the scale length may differ per fruit."
+    config:
+      column_types:
+        fruit_type_code: int64
+        quality_grade_code: int64
+        quality_grade_name: string
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [fruit_type_code, quality_grade_code]
+    columns:
+      - name: fruit_type_code
+        description: "Fruit type code."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('seed_crop_variety_reference')
+                field: fruit_type_code
+      - name: quality_grade_code
+        description: "Grade code; 0 is the best grade."
+        data_tests:
+          - not_null
+      - name: quality_grade_name
+        description: "Grade name."
+        data_tests:
+          - not_null
 
   - name: seed_equipment_design_constants
     description: "Baseline structural design parameters for thermodynamic components."
@@ -95,6 +198,16 @@ seeds:
         evap_airflow_proof_trip_velocity_m_s: float64
         evap_airflow_proof_recovery_multiplier: float64
         evap_airflow_proof_condition_delay_sec: float64
+    columns:
+      - name: location_id
+        description: "Facility id."
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('seed_location_details')
+                field: location_id
 
   - name: seed_location_details
     description: "Geographic metadata, country mappings, and local timezones for facility locations."
@@ -107,6 +220,16 @@ seeds:
         latitude: float64
         longitude: float64
         iana_timezone: string
+    columns:
+      - name: location_id
+        description: "Facility id."
+        data_tests:
+          - unique
+          - not_null
+      - name: iana_timezone
+        description: "IANA timezone."
+        data_tests:
+          - not_null
 
   - name: seed_sensor_polling_config
     description: "Telemetry poll intervals and precision configuration by tracking tag name."
@@ -114,6 +237,16 @@ seeds:
       column_types:
         tag_name: string
         expected_polling_interval_sec: float64
+    columns:
+      - name: tag_name
+        description: "Telemetry or batch-sensor tag."
+        data_tests:
+          - unique
+          - not_null
+      - name: expected_polling_interval_sec
+        description: "Expected seconds between readings."
+        data_tests:
+          - not_null
 
   - name: seed_driver_reference
     description: "Workforce drivers roster codes and names"
@@ -121,6 +254,20 @@ seeds:
       column_types:
         driver_code: int64
         driver_name: string
+    columns:
+      - name: driver_code
+        description: "Driver profile code."
+        data_tests:
+          - unique
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [0, 1, 2, 3]
+                quote: false
+      - name: driver_name
+        description: "Driver profile name."
+        data_tests:
+          - not_null
 
   - name: seed_door_reference
     description: "Door codes and names"
@@ -128,6 +275,20 @@ seeds:
       column_types:
         door_code: int64
         door_name: string
+    columns:
+      - name: door_code
+        description: "Door code."
+        data_tests:
+          - unique
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [0, 1]
+                quote: false
+      - name: door_name
+        description: "Door name."
+        data_tests:
+          - not_null
 
   - name: seed_dispatch_type_reference
     description: "Business type codes and names"
@@ -135,6 +296,20 @@ seeds:
       column_types:
         dispatch_type_code: int64
         dispatch_type_name: string
+    columns:
+      - name: dispatch_type_code
+        description: "Dispatch type code."
+        data_tests:
+          - unique
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [-1, 0, 1]
+                quote: false
+      - name: dispatch_type_name
+        description: "Dispatch type name."
+        data_tests:
+          - not_null
 
   - name: seed_compressor_switch_reason_reference
     description: "Decodes compressor_events.switch_reason (why the compressor changed state)"
@@ -143,6 +318,20 @@ seeds:
         compressor_switch_reason_code: int64
         compressor_switch_reason_name: string
         compressor_switch_reason_description: string
+    columns:
+      - name: compressor_switch_reason_code
+        description: "Switch reason code."
+        data_tests:
+          - unique
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [0, 1, 2, -1, -2]
+                quote: false
+      - name: compressor_switch_reason_name
+        description: "Switch reason name."
+        data_tests:
+          - not_null
 
   - name: seed_defrost_phase_reference
     description: "Decodes defrost_events.defrost_phase (the phase the controller entered)"
@@ -151,6 +340,20 @@ seeds:
         defrost_phase_code: int64
         defrost_phase_name: string
         defrost_phase_description: string
+    columns:
+      - name: defrost_phase_code
+        description: "Defrost phase code."
+        data_tests:
+          - unique
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [0, 1, 2, 3, 4, 5]
+                quote: false
+      - name: defrost_phase_name
+        description: "Defrost phase name."
+        data_tests:
+          - not_null
 
   - name: seed_defrost_termination_reason_reference
     description: "Decodes defrost_events.termination_reason"
@@ -159,3 +362,17 @@ seeds:
         defrost_termination_reason_code: int64
         defrost_termination_reason_name: string
         defrost_termination_reason_description: string
+    columns:
+      - name: defrost_termination_reason_code
+        description: "Termination reason code."
+        data_tests:
+          - unique
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [1, 2, -1, -2]
+                quote: false
+      - name: defrost_termination_reason_name
+        description: "Termination reason name."
+        data_tests:
+          - not_null

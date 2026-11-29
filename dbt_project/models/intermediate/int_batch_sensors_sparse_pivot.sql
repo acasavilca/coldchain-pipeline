@@ -49,5 +49,8 @@ select
     {{ quantize_timestamp_ms('event_timestamp', min_interval_msec) }} as quantized_event_ts,
     max(ingested_at) as ingested_at,
     {{ get_sensor_fill_columns(sensor_tags) }}
+    {% for tag in sensor_tags %}
+        , any_value(case when tag_name = '{{ tag }}' then fill_status end) is null as is_{{ tag }}_cadence_filled
+    {% endfor %}
 from filled
 group by 1, 2, 3, 4

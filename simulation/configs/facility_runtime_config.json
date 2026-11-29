@@ -446,6 +446,7 @@
       "fruit_name": "blueberry",
       "base_quality_grade_distribution_probs": [0.75, 0.18, 0.07],
       "base_customer_required_grade_probs": [0.80, 0.15, 0.05],
+      "quality_grade_names": ["premium", "standard", "economy"],
 
       "historical_monthly_weights": [
         0.32, 0.26, 0.13, 0.10, 0.12, 0.25,
@@ -490,6 +491,7 @@
 
       "transpiration_coefficient_k_p": 2.5e-10,
       "refrigeration_target_t_setpoint_c": 0.0,
+      "pulp_target_tolerance_c": 0.5,
       "refrigeration_target_rh_setpoint_fraction": 0.925,
 
       "oxygen_affinity_fraction_km": 0.025,
@@ -536,6 +538,7 @@
       "fruit_name": "avocado",
       "base_quality_grade_distribution_probs": [0.70, 0.22, 0.08],
       "base_customer_required_grade_probs": [0.75, 0.20, 0.05],
+      "quality_grade_names": ["premium", "standard", "economy"],
       
       "historical_monthly_weights": [
         0.18, 0.22, 0.38, 0.65, 1.20, 1.40,
@@ -579,6 +582,7 @@
 
       "transpiration_coefficient_k_p": 4.0e-10,
       "refrigeration_target_t_setpoint_c": 5.5,
+      "pulp_target_tolerance_c": 1.0,
       "refrigeration_target_rh_setpoint_fraction": 0.925,
 
       "oxygen_affinity_fraction_km": 0.030,

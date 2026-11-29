@@ -69,7 +69,7 @@ opening_blocks as (
 )
 
 select
-    {{ dbt_utils.generate_surrogate_key(['location_id', 'door_code', 'opening_id']) }} as door_opening_hk,
+    -- {{ dbt_utils.generate_surrogate_key(['location_id', 'door_code', 'opening_id']) }} as door_opening_hk,
     location_id,
     door_code as door_id,
     opening_id,

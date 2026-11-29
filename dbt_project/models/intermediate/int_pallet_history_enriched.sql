@@ -99,7 +99,7 @@ pallet_history_joined as (
         {{ estimate_batch_net_mass('o.recorded_gross_mass_at_dispatch_kg', 'c.box_packaging_tare_mass_kg', 'o.box_count_at_dispatch') }} as net_fruit_mass_at_dispatch_est_kg,
         row_number() over (partition by i.location_id, i.batch_id order by o.event_timestamp) as dispatch_sequence_num,
         sum(o.box_count_moved) over (partition by i.location_id, i.batch_id order by o.event_timestamp) as cumulative_dispatched_box_count,
-        count(*) over (partition by i.location_id, i.batch_id) as total_dispatch_count_for_batch
+        count(o.event_timestamp) over (partition by i.location_id, i.batch_id) as total_dispatch_count_for_batch
     from inbound_pallet_history_enriched as i
     left join outbound_pallet_history as o
         on

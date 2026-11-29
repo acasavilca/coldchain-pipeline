@@ -17,6 +17,7 @@ renamed as (
         door_lock_threshold_temp_c,
         refrigeration_target_t_setpoint_c,
         refrigeration_target_rh_setpoint_fraction,
+        pulp_target_tolerance_c,
         chilling_injury_threshold_c,
         freezing_injury_threshold_c,
         heat_risk_threshold_c,

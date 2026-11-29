@@ -339,7 +339,8 @@ def generate_crop_variety_seed(facility_cfg: dict, out_dir: Path):
     fieldnames = [
         "fruit_type_code", "fruit_name", "biological_shelf_life_days",
         "target_retention_limit_days", "door_lock_threshold_temp_c",
-        "refrigeration_target_t_setpoint_c", "refrigeration_target_rh_setpoint_fraction",
+        "refrigeration_target_t_setpoint_c", "pulp_target_tolerance_c",
+        "refrigeration_target_rh_setpoint_fraction",
         "chilling_injury_threshold_c", "freezing_injury_threshold_c", "heat_risk_threshold_c",
         "box_packaging_tare_mass_kg", "pallet_structural_base_tare_mass_kg",
     ]
@@ -347,6 +348,27 @@ def generate_crop_variety_seed(facility_cfg: dict, out_dir: Path):
     for crop in facility_cfg["crop_variety_parameters"]:
         rows.append({k: crop[k] for k in fieldnames})
     write_csv(out_dir / "seed_crop_variety_reference.csv", fieldnames, rows)
+
+def generate_quality_grading_seed(facility_cfg: dict, out_dir: Path):
+    """One row per (fruit, grade); the scale length may differ per fruit. Grade 0 is the best."""
+    fieldnames = ["fruit_type_code", "quality_grade_code", "quality_grade_name"]
+    rows = []
+    for crop in facility_cfg["crop_variety_parameters"]:
+        names = crop["quality_grade_names"]
+        lengths = {
+            "quality_grade_names": len(names),
+            "base_quality_grade_distribution_probs": len(crop["base_quality_grade_distribution_probs"]),
+            "base_customer_required_grade_probs": len(crop["base_customer_required_grade_probs"]),
+        }
+        if len(set(lengths.values())) != 1:
+            raise ValueError(f"Crop '{crop['fruit_name']}': grading scale lists differ in length: {lengths}")
+        for grade_code, grade_name in enumerate(names):
+            rows.append({
+                "fruit_type_code": crop["fruit_type_code"],
+                "quality_grade_code": grade_code,
+                "quality_grade_name": grade_name,
+            })
+    write_csv(out_dir / "seed_fruit_quality_grading_reference.csv", fieldnames, rows)
 
 def generate_driver_seed(facility_cfg: dict, out_dir: Path):
     rows = [
@@ -402,6 +424,7 @@ def main():
     generate_location_parameters_seeds(facility_cfg, evaporator_cfg, args.out_dir)
     generate_refrigerant_saturation_seed(args.surfaces_dir, args.out_dir, ref_map)
     generate_crop_variety_seed(facility_cfg, args.out_dir)
+    generate_quality_grading_seed(facility_cfg, args.out_dir)
     generate_driver_seed(facility_cfg, args.out_dir)
     generate_door_seed(facility_cfg, args.out_dir)
     generate_dispatch_type_seed(facility_cfg, args.out_dir)

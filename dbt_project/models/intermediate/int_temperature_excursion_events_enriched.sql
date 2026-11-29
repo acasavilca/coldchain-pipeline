@@ -283,7 +283,7 @@ cause as (
 )
 
 select
-    {{ dbt_utils.generate_surrogate_key(['location_id', 'excursion_id', 'phase_seq']) }} as temperature_excursion_hk,
+    -- {{ dbt_utils.generate_surrogate_key(['location_id', 'excursion_id', 'phase_seq']) }} as temperature_excursion_hk,
     location_id,
     excursion_id,
     phase_seq,

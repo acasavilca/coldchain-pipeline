@@ -82,6 +82,28 @@ vars:
     - last_lp_trip_switch_off_ts
   sensor_gap_fill_multiplier: 2.0
   compressor_stabilization_sec: 120
+  metric_bounds:
+    compressor_power_w:
+      min: 8456.6
+      max: 13405.4
+    cop:
+      min: 1.9
+      max: 5.3
+    p_liquid_line_bar:
+      min: 11.6
+      max: 20.3
+    p_suction_line_bar:
+      min: 4.5
+      max: 8.2
+    superheat_k:
+      min: 9.3
+      max: 11.3
+    t_cond_c:
+      min: 22.6
+      max: 44.7
+    t_evap_c:
+      min: -8.2
+      max: 10.2
 
 # Configuring models
 # Full documentation: https://docs.getdbt.com/docs/configuring-models

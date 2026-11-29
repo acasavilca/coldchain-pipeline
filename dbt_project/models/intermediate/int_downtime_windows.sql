@@ -10,7 +10,7 @@ with downtime_sequence_events as (
 )
 
 select
-    {{ dbt_utils.generate_surrogate_key(['location_id', 'downtime_seq_id']) }} as downtime_seq_hk,
+    -- {{ dbt_utils.generate_surrogate_key(['location_id', 'downtime_seq_id']) }} as downtime_seq_hk,
     location_id,
     downtime_seq_id,
     max(ingested_at) as ingested_at,
