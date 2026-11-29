@@ -156,7 +156,7 @@ flagged_defrost_blocks as (
 )
 
 select
-    {{ dbt_utils.generate_surrogate_key(['location_id', 'defrost_cycle_id']) }} as defrost_cycle_hk,
+    -- {{ dbt_utils.generate_surrogate_key(['location_id', 'defrost_cycle_id']) }} as defrost_cycle_hk,
     location_id,
     defrost_cycle_id,
     defrost_phase_code,

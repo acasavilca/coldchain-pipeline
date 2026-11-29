@@ -1,0 +1,102 @@
+version: 2
+
+models:
+  - name: dim_crop_variety
+    description: "Monitored fruit varieties with shelf-life and refrigeration thresholds; seed_crop_variety_reference with a title-cased name and dbt_updated_at."
+    columns:
+      - name: fruit_type_code
+        description: "Fruit type code (0 blueberry, 1 avocado)."
+        data_tests:
+          - unique
+          - not_null
+
+  - name: dim_dispatch_type
+    description: "Outbound dispatch types; seed passthrough plus dbt_updated_at."
+    columns:
+      - name: dispatch_type_code
+        description: "Dispatch type code."
+        data_tests:
+          - unique
+          - not_null
+
+  - name: dim_door
+    description: "Facility doors (internal, external); seed passthrough plus dbt_updated_at."
+    columns:
+      - name: door_code
+        description: "Door code."
+        data_tests:
+          - unique
+          - not_null
+
+  - name: dim_driver
+    description: "Driver behaviour profiles; seed passthrough plus dbt_updated_at."
+    columns:
+      - name: driver_code
+        description: "Driver profile code."
+        data_tests:
+          - unique
+          - not_null
+
+  - name: dim_equipment_design
+    description: "Per-location equipment design constants (compressor, defrost, humidifier, evaporator) from the seed, plus the derived evaporator frontal area and airflow-recovery threshold."
+    columns:
+      - name: location_id
+        description: "Facility id."
+        data_tests:
+          - unique
+          - not_null
+
+  - name: dim_geographic_details
+    description: "Facility location metadata (region, country, coordinates, IANA timezone); seed passthrough plus dbt_updated_at."
+    columns:
+      - name: location_id
+        description: "Facility id."
+        data_tests:
+          - unique
+          - not_null
+      - name: iana_timezone
+        description: "IANA timezone used for local datetimes."
+        data_tests:
+          - not_null
+
+  - name: dim_operating_constants
+    description: "Rated compressor and refrigerant operating constants per location x refrigerant x fruit (rated mass flow, suction density, pressure ratio, volumetric efficiency, clearance), consumed by int_telemetry_derived."
+    columns:
+      - name: operating_constants_hk
+        description: "Surrogate key over (location_id, compressor_model_code, refrigerant_code, fruit_type_code)."
+        data_tests:
+          - unique
+          - not_null
+      - name: location_id
+        description: "Facility id."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_equipment_design')
+                field: location_id
+      - name: refrigerant_code
+        description: "Refrigerant code."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('seed_refrigerant_physical_constants')
+                field: refrigerant_code
+      - name: fruit_type_code
+        description: "Fruit type code."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_crop_variety')
+                field: fruit_type_code
+
+  - name: dim_refrigerant_saturation_curves
+    description: "Saturation, density and enthalpy curve coefficients per refrigerant, parsed from the seed JSON arrays into native float arrays (one row per refrigerant)."
+    columns:
+      - name: refrigerant_code
+        description: "Refrigerant code."
+        data_tests:
+          - unique
+          - not_null

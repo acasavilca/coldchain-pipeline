@@ -105,3 +105,21 @@ dbt_project/test_helpers/legacy_prod/
 *password*
 dbt_internal_packages/
 *.swp
+
+# dbt_project local-only files (merged from the old dbt_project/.gitignore)
+dbt_project/**/ref_files/
+dbt_project/**/ref_*
+dbt_project/**/.old_*
+dbt_project/**/old_*
+dbt_project/**/*BACKUP*
+dbt_project/**/*TEST*
+dbt_project/**/DEL*
+dbt_project/**/kv_*
+dbt_project/**/data_out/
+dbt_project/**/scratchpad/
+dbt_project/**/errors.txt
+dbt_project/**/*.ipynb
+dbt_project/uv.lock
+
+# dated local backups (.bak_YYYY-MM-DD...)
+*.bak_*

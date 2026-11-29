@@ -67,7 +67,7 @@ trip_blocks as (
 )
 
 select
-    {{ dbt_utils.generate_surrogate_key(['location_id', 'low_p_trip_episode_id']) }} as low_p_trip_episode_hk,
+    -- {{ dbt_utils.generate_surrogate_key(['location_id', 'low_p_trip_episode_id']) }} as low_p_trip_episode_hk,
     location_id,
     low_p_trip_episode_id,
     ingested_at,

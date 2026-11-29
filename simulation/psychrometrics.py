@@ -44,15 +44,15 @@ def p_sat_magnus(T_c, magnus_const_set):
 
 @njit
 def t_dew_point_magnus(T_c, W, P, magnus_const_set):
-    P_w = partial_pressure_from_w(W, P)
+    P_w = max(partial_pressure_from_w(W, P), 1e-3)
     P_sat = p_sat_magnus(T_c, magnus_const_set)
     P_w = min(P_w, P_sat)
-    if P_w <= 0.0:
-        return -99.0
+    # if P_w <= 0.0:
+    #     return -99.0
     a, b, c = magnus_const_set
     gamma = math.log(P_w / a)
     T_dew = (c * gamma) / (b - gamma)
-    return T_dew
+    return max(T_dew, -60.0)
 
 
 @njit
@@ -144,16 +144,19 @@ def calculate_ua_coil_rated(
     C_air = v_dot_rated * rho_air * CP_AIR
     Q_dry = q_rated / wet_factor
     epsilon = numba_clip(Q_dry / (C_air * delta_t_rated), 1e-4, 0.999)
-    return -C_air * np.log(1 - epsilon)
+    ua_rated = -C_air * np.log(1 - epsilon)
+    return ua_rated, rho_air
 
 @njit
 def calculate_ua_coil_air(
     ua_coil_rated,
+    rho_air,
+    rho_air_rated,
     v_dot_rated,
     v_dot_actual,
     n
 ):
-    return ua_coil_rated * (v_dot_actual / v_dot_rated) ** n
+    return ua_coil_rated * ((rho_air * v_dot_actual) / (rho_air_rated * v_dot_rated)) ** n
 
 # --- Frost functions
 @njit

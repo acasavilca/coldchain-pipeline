@@ -211,7 +211,7 @@ def retrieve_satellite_data(
 
     if df.drop(columns=["soil_temperature_54cm"]).isna().any().any():
         raise ValueError("Function failed: Retrieved weather data contains NaN values. Simulation is seeded on weather data, therefore there can't be NaN values.")
-
+    
     # Rename columns for unit clarity
     df = df.rename( # type: ignore[reportCallIssue]
         columns={
@@ -243,11 +243,20 @@ def retrieve_satellite_data(
     weather_schema = table_schema["weather_dataset"]
     dtypes = weather_schema["dtypes"]
 
+    processed_df = processed_df.astype(dtypes)
+
+    sp = processed_df["surface_pressure_hpa"]
+    if not ((sp > 600.0) & (sp < 1100.0)).all():
+        raise ValueError(
+            f"Surface pressure outside plausible range (600-1100 hPa): "
+            f"min={sp.min():.2f}, max={sp.max():.2f}"
+        )
+
     export_df = enforce_dtypes(df, dtypes, weather_schema["datetime_cols"])
     # Drop unnecessary columns in dataframe for export
     export_df = export_df.drop(columns=["latitude", "longitude"])
 
-    return processed_df.astype(dtypes), export_df
+    return processed_df, export_df
 
 
 def prepare_forcing_arrays(sim_start_ms, sim_end_ms, weather_data: Union[pd.DataFrame, str, Path] = "weather_data.parquet", facility_cfg: Union[Dict[str, Any], str, Path] = "configs/facility_runtime_config.json"):
@@ -333,7 +342,13 @@ def prepare_forcing_arrays(sim_start_ms, sim_end_ms, weather_data: Union[pd.Data
     # t_ambient_vec = df_resampled["temperature_2m"].to_numpy(np.float64)
     forcing_matrix = np.zeros((len(local_utc_offset_ms_vector), N_FORCING_FIELDS), dtype=np.float64)
 
-    raw_p_ambient_pa = df_resampled["surface_pressure_hpa"].to_numpy(np.float64) * 100.0 # hPa to Pa
+    # raw_p_ambient_pa = df_resampled["surface_pressure_hpa"].to_numpy(np.float64) * 100.0 # hPa to Pa
+    p_ambient_pa_vec = df_resampled["surface_pressure_hpa"].to_numpy(np.float64) * 100.0
+    if not np.all((p_ambient_pa_vec > 60_000.0) & (p_ambient_pa_vec < 110_000.0)):
+        raise ValueError(
+            f"Surface pressure outside plausible range (60,000-110,000 Pa): "
+            f"min={np.min(p_ambient_pa_vec):.2f}, max={np.max(p_ambient_pa_vec):.2f}"
+        )
 
     # Fill forcing_matrix
     forcing_matrix[..., IDX_FORCING_AMBIENT_AIR_TEMP_C]       = df_resampled["temperature_2m_c"].to_numpy(np.float64)
@@ -342,16 +357,18 @@ def prepare_forcing_arrays(sim_start_ms, sim_end_ms, weather_data: Union[pd.Data
     forcing_matrix[..., IDX_FORCING_AMBIENT_IRRADIANCE_W_M2]  = df_resampled["shortwave_radiation_wm2"].to_numpy(np.float64)
     forcing_matrix[..., IDX_FORCING_AMBIENT_WIND_SPEED_M_S]   = df_resampled["wind_speed_10m_ms"].to_numpy(np.float64)
     forcing_matrix[..., IDX_FORCING_AMBIENT_SOIL_TEMP_C]      = df_resampled["soil_temperature_54cm_c"].to_numpy(np.float64)
+    forcing_matrix[..., IDX_FORCING_AMBIENT_SURF_PRESSURE_PA] = p_ambient_pa_vec
+    forcing_matrix[..., IDX_FORCING_AMBIENT_INV_SURF_PRESSURE_PA] = 1.0 / p_ambient_pa_vec
 
-    valid_pressure_mask = raw_p_ambient_pa > SAFE_PRESSURE_THRESHOLD
+    # valid_pressure_mask = raw_p_ambient_pa > SAFE_PRESSURE_THRESHOLD
 
-    p_ambient_vec     = np.full_like(raw_p_ambient_pa, P_ATM_STANDARD)
-    inv_p_ambient_vec = np.full_like(raw_p_ambient_pa, 1.0 / P_ATM_STANDARD)
-    p_ambient_vec[valid_pressure_mask] = raw_p_ambient_pa[valid_pressure_mask]
-    inv_p_ambient_vec[valid_pressure_mask] = 1.0 / raw_p_ambient_pa[valid_pressure_mask]
+    # p_ambient_vec     = np.full_like(raw_p_ambient_pa, P_ATM_STANDARD)
+    # inv_p_ambient_vec = np.full_like(raw_p_ambient_pa, 1.0 / P_ATM_STANDARD)
+    # p_ambient_vec[valid_pressure_mask] = raw_p_ambient_pa[valid_pressure_mask]
+    # inv_p_ambient_vec[valid_pressure_mask] = 1.0 / raw_p_ambient_pa[valid_pressure_mask]
 
-    forcing_matrix[..., IDX_FORCING_AMBIENT_SURF_PRESSURE_PA] = p_ambient_vec
-    forcing_matrix[..., IDX_FORCING_AMBIENT_INV_SURF_PRESSURE_PA] = inv_p_ambient_vec
+    # forcing_matrix[..., IDX_FORCING_AMBIENT_SURF_PRESSURE_PA] = p_ambient_vec
+    # forcing_matrix[..., IDX_FORCING_AMBIENT_INV_SURF_PRESSURE_PA] = inv_p_ambient_vec
     
     forcing_start_time_ms = int(df_resampled["timestamp"].iloc[0].timestamp() * 1000)
     

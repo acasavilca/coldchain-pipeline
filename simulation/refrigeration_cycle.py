@@ -552,9 +552,12 @@ def calculate_airflow_variables(
 ):
     V_dot_air_evap_actual = room_state_float64_vector[IDX_ROOM_STATE_V_DOT_AIR_EVAP_ACTUAL]
     V_dot_air_cond_actual = room_state_float64_vector[IDX_ROOM_STATE_V_DOT_AIR_COND_ACTUAL]
+    rho_air_ambient = forcing_cache_float64_vector[IDX_CACHE_RHO_AIR_AMBIENT]
 
     UA_coil_evap_air = calculate_ua_coil_air(
         active_refrigerant_properties_vector[IDX_REFRIG_SCALAR_UA_COIL_EVAP_RATED],
+        rho_air_room,
+        active_refrigerant_properties_vector[IDX_REFRIG_SCALAR_RHO_AIR_EVAP_RATED],
         equipment_configurations_float64_vector[IDX_EQ_EVAP_NOMINAL_AIRFLOW_M3_S],
         V_dot_air_evap_actual,
         equipment_configurations_float64_vector[IDX_EQ_VELOCITY_EXPONENT_UA_COIL_EVAP_AIR_SIDE],
@@ -573,6 +576,8 @@ def calculate_airflow_variables(
 
     UA_coil_cond_air = calculate_ua_coil_air(
         active_refrigerant_properties_vector[IDX_REFRIG_SCALAR_UA_COIL_COND_RATED],
+        rho_air_ambient,
+        active_refrigerant_properties_vector[IDX_REFRIG_SCALAR_RHO_AIR_COND_RATED],
         equipment_configurations_float64_vector[IDX_EQ_COND_NOMINAL_AIRFLOW_M3_S],
         V_dot_air_cond_actual,
         equipment_configurations_float64_vector[IDX_EQ_VELOCITY_EXPONENT_UA_COIL_COND_AIR_SIDE],
@@ -586,7 +591,7 @@ def calculate_airflow_variables(
     inv_C_evap = inv_m_dot_air_evap * INV_CP_AIR
     epsilon_evap = 1.0 - math.exp(-UA_coil_evap_air * inv_C_evap)
 
-    m_dot_air_cond = V_dot_air_cond_actual * forcing_cache_float64_vector[IDX_CACHE_RHO_AIR_AMBIENT]
+    m_dot_air_cond = V_dot_air_cond_actual * rho_air_ambient
     C_cond = m_dot_air_cond * CP_AIR
     epsilon_cond = 1.0 - math.exp(-UA_coil_cond_air / max(C_cond, 1e-4))
 
@@ -594,10 +599,11 @@ def calculate_airflow_variables(
     evap_fan_airflow_ratio = V_dot_air_evap_actual * evap_fan_nominal_airflow
 
     # Fan pressure and heat scale via fluid mechanics power laws
-    delta_P_coils_pa_actual = equipment_configurations_float64_vector[IDX_EQ_EVAP_PRESSURE_DROP_PA] * (evap_fan_airflow_ratio ** 2)
-    # Q_fans = (V_dot_air_evap_actual * delta_P_coils_pa_actual) * equipment_configurations_float64_vector[IDX_EQ_INV_FAN_LUMPED_EFFICIENCY]
+    delta_P_coils_pa_actual = equipment_configurations_float64_vector[IDX_EQ_EVAP_PRESSURE_DROP_PA] * (evap_fan_airflow_ratio * evap_fan_airflow_ratio)
     evap_fan_modulation_frac = room_state_float64_vector[IDX_ROOM_STATE_EVAP_FAN_MODULATION_FRAC]
-    Q_fans = equipment_configurations_float64_vector[IDX_EQ_EVAP_FAN_POWER_RATED_W] * (evap_fan_modulation_frac * evap_fan_modulation_frac * evap_fan_modulation_frac) if evap_fan_modulation_frac > SAFE_FLOOR else 0.0 # TODO: Fit fan curve
+    Q_fans = equipment_configurations_float64_vector[IDX_EQ_EVAP_FAN_POWER_OVER_RHO_RATED] * rho_air_room * (evap_fan_modulation_frac * evap_fan_modulation_frac * evap_fan_modulation_frac)
+    # Q_fans = (V_dot_air_evap_actual * delta_P_coils_pa_actual) * equipment_configurations_float64_vector[IDX_EQ_INV_FAN_LUMPED_EFFICIENCY]
+    # Q_fans = equipment_configurations_float64_vector[IDX_EQ_EVAP_FAN_POWER_RATED_W] * (evap_fan_modulation_frac * evap_fan_modulation_frac * evap_fan_modulation_frac) if evap_fan_modulation_frac > SAFE_FLOOR else 0.0 # TODO: Fit fan curve
 
     # Gas infiltration
     n_ach_passive_floor = room_configurations_float64_vector[IDX_ROOM_NOMINAL_ACH_PER_SEC] * 0.20
@@ -1109,8 +1115,8 @@ def execute_refrigeration_cycle(
             equipment_configurations_float64_vector[IDX_EQ_EEV_PID_MIN_OUTPUT],
             equipment_configurations_float64_vector[IDX_EQ_EEV_PID_MAX_OUTPUT],
         )
-        valve_opening_frac = sh_pid_steps * equipment_configurations_float64_vector[IDX_EQ_EEV_INV_PID_MAX_OUTPUT]
-        dt_sh_actual = 2.0 + 18.0 * ((1.0 - valve_opening_frac) ** 2.0)
+        valve_closing_frac = 1.0 - sh_pid_steps * equipment_configurations_float64_vector[IDX_EQ_EEV_INV_PID_MAX_OUTPUT]
+        dt_sh_actual = 2.0 + 18.0 * (valve_closing_frac * valve_closing_frac)
 
         # UA_internal_cond = forcing_cache_float64_vector[IDX_CACHE_UA_INTERNAL_COND]
         W_compressor_rated = room_state_float64_vector[IDX_ROOM_STATE_RATED_COMPRESSOR_W_ELECT]

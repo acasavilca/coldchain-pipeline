@@ -16,7 +16,7 @@ enriched as (
 )
 
 select
-    {{ dbt_utils.generate_surrogate_key(['location_id', 'event_timestamp']) }} as crop_rotation_hk,
+    -- {{ dbt_utils.generate_surrogate_key(['location_id', 'event_timestamp']) }} as crop_rotation_hk,
     location_id,
     ingested_at,
     event_timestamp,

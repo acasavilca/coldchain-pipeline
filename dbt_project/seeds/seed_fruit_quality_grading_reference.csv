@@ -1,0 +1,7 @@
+fruit_type_code,quality_grade_code,quality_grade_name
+0,0,premium
+0,1,standard
+0,2,economy
+1,0,premium
+1,1,standard
+1,2,economy

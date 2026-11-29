@@ -214,6 +214,7 @@ lp_trip_episodes_with_intervals as (
 )
 
 select
+    {{ dbt_utils.generate_surrogate_key(['lpt.location_id', 'lpt.low_p_trip_episode_id']) }} as low_p_trip_episode_hk,
     lpt.* except (trip_on, trip_off, ingested_at),
     r.* except (location_id, low_p_trip_episode_id, ingested_at),
     lpt.trip_on.start_ts as trip_on_start_ts,

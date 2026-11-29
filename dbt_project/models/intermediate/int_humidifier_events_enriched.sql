@@ -66,7 +66,7 @@ cycle_blocks as (
 )
 
 select
-    {{ dbt_utils.generate_surrogate_key(['location_id', 'cycle_id']) }} as humidifier_cycle_hk,
+    -- {{ dbt_utils.generate_surrogate_key(['location_id', 'cycle_id']) }} as humidifier_cycle_hk,
     location_id,
     cycle_id,
     ingested_at,

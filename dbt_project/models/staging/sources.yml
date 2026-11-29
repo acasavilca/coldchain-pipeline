@@ -9,9 +9,15 @@ sources:
         description: "Long-format tag/timestamp/value telemetry from refrigeration cycle + room sensors."
         columns:
           - name: timestamp_ms
-            data_tests: [not_null]
+            data_tests:
+              - not_null:
+                  config:
+                    tags: [expensive]
           - name: tag_name
-            data_tests: [not_null]
+            data_tests:
+              - not_null:
+                  config:
+                    tags: [expensive]
 
       - name: batch_sensors
         description: "Long-format tag/timestamp/value sensors mounted on pallets (pulp temp probe, load cell)."
@@ -64,7 +70,7 @@ sources:
       - name: outbound_pallet_history
         columns:
           - name: batch_id
-            tests: [not_null]
+            data_tests: [not_null]
           # parent_order_id -> order_id is checked per location in tests/assert_outbound_pallet_parent_order_exists.sql
 
       - name: weather_data

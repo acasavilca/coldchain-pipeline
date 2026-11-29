@@ -93,6 +93,7 @@ telemetry_enriched as (
         rc.h4_liquid_bounds,
         (t.evap_air_velocity_m_s / ec.evap_rated_face_velocity_m_s) as airflow_ratio,
         (t.evap_air_velocity_m_s / ec.evap_airflow_proof_trip_velocity_m_s) as velocity_over_trip_ratio,
+        {{ saturation_vapor_pressure('t.t_room_c', phase='liquid') }} as sat_vapor_pressure_pa,
         if(
             rc.antoine_evap_coeffs is not null,
             {{ invert_antoine_fit('t.p_suction_line_bar', 'rc.antoine_evap_coeffs') }},
@@ -126,6 +127,7 @@ processed as (
         (t_suction_line_c - t_evap_c) as superheat_k,
         compressor_metrics.eta_volumetric as compressor_eta_volumetric,
         compressor_metrics.pressure_ratio as compressor_pressure_ratio,
+        {{ partial_pressure_from_rh('rh_room_frac', 'sat_vapor_pressure_pa') }} as vapor_pressure_pa,
         -- Guarded: evaluate_poly raises error() on NULL coefficient arrays (no refrigerant / no curve match).
         if(
             rho_suction_coeffs is not null,
@@ -158,6 +160,7 @@ select
         h4_liquid_coeffs,
         h4_liquid_bounds
     ),
+    ({{ air_saturation_properties('vapor_pressure_pa') }}).*,
     (compressor_displacement_m3_rev * compressor_speed_hz * rho_suction * compressor_eta_volumetric) as refrig_mass_flow_est_kg_s,
     (
         (h1_suction_j_kg - h4_liquid_j_kg)

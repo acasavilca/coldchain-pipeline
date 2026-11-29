@@ -1,0 +1,102 @@
+version: 2
+
+models:
+  - name: ck_int_telemetry_forward_filled
+    description: "Last forward-filled telemetry row of each location-day, used to seed the next day's forward fill."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [location_id, checkpoint_day]
+      - checkpoint_is_current:
+          arguments:
+            source_model: ref('int_telemetry_forward_filled')
+            source_ts_col: quantized_event_ts
+          config:
+            tags: [expensive]
+    columns:
+      - name: location_id
+        description: "Facility identifier; foreign key to dim_geographic_details."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_geographic_details')
+                field: location_id
+      - name: checkpoint_day
+        description: "Day the checkpoint row summarises (partition column)."
+        data_tests:
+          - not_null
+
+  - name: ck_int_facility_events_forward_filled
+    description: "Last forward-filled facility-state row of each location-day, used to seed the next day's forward fill."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [location_id, checkpoint_day]
+      - checkpoint_is_current:
+          arguments:
+            source_model: ref('int_facility_events_forward_filled')
+            source_ts_col: quantized_event_ts
+          config:
+            tags: [expensive]
+    columns:
+      - name: location_id
+        description: "Facility identifier; foreign key to dim_geographic_details."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_geographic_details')
+                field: location_id
+      - name: checkpoint_day
+        description: "Day the checkpoint row summarises (partition column)."
+        data_tests:
+          - not_null
+
+  - name: ck_int_room_temperature_compliance_readings
+    description: "Last compliance reading of each location-day, used to seed the next day's compliance labelling."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [location_id, checkpoint_day]
+      - checkpoint_is_current:
+          arguments:
+            source_model: ref('int_room_temperature_compliance_readings')
+            source_ts_col: event_timestamp
+    columns:
+      - name: location_id
+        description: "Facility identifier; foreign key to dim_geographic_details."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_geographic_details')
+                field: location_id
+      - name: checkpoint_day
+        description: "Day the checkpoint row summarises (partition column)."
+        data_tests:
+          - not_null
+
+  - name: ck_int_lp_trip_recovery_events
+    description: "Per location-day state of the most recent low-pressure trip (switch-off timestamp, open flag); event_timestamp is the last compliance reading of the day."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [location_id, checkpoint_day]
+      - checkpoint_is_current:
+          arguments:
+            source_model: ref('int_room_temperature_compliance_readings')
+            source_ts_col: event_timestamp
+    columns:
+      - name: location_id
+        description: "Facility identifier; foreign key to dim_geographic_details."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_geographic_details')
+                field: location_id
+      - name: checkpoint_day
+        description: "Day the checkpoint row summarises (partition column)."
+        data_tests:
+          - not_null

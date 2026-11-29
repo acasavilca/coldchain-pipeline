@@ -118,7 +118,7 @@ select
             else coalesce(last_value(u.{{ tag }} ignore nulls) over w, c.{{ tag }})
         end as {{ tag }},
         coalesce(last_value(u.{{ tag }}_fill_status ignore nulls) over w, c.{{ tag }}_fill_status) as {{ tag }}_fill_status,
-        u.{{ tag }} is null as is_{{ tag }}_cadence_filled{% if not loop.last %},{% endif %}
+        u.{{ tag }}_fill_status is null as is_{{ tag }}_cadence_filled{% if not loop.last %},{% endif %}
     {% endfor %}
 from unioned as u
 inner join day_carry as c

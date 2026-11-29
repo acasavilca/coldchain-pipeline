@@ -50,7 +50,7 @@ steady_state_telemetry as (
 )
 
 select
-    {{ dbt_utils.generate_surrogate_key(['t.location_id', 't.quantized_event_ts']) }} as compressor_performance_hk,
+    -- {{ dbt_utils.generate_surrogate_key(['t.location_id', 't.quantized_event_ts']) }} as compressor_performance_hk,
     t.location_id,
     t.active_refrigerant_code,
     t.active_refrigerant_name,
