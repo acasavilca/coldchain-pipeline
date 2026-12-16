@@ -41,16 +41,30 @@ with new_rows_batches as (
     from {{ ref('int_batch_sensors_sparse_pivot') }}
     {% if is_incremental() %}
         where
-            ingested_at >= timestamp('{{ watermark }}')
+            {% if var('min_ts_override', none) %}
+                quantized_event_ts >= timestamp('{{ var("min_ts_override") }}')
+                {% if var('batch_end', none) %}
+                    and quantized_event_ts < timestamp('{{ var("batch_end") }}')
+                {% endif %}
+            {% else %}
+                ingested_at >= timestamp('{{ watermark }}')
+            {% endif %}
     {% endif %}
 ),
 
 new_rows_facility as (
     select quantized_event_ts
-    from {{ ref('int_facility_events_forward_filled') }}
+    from {{ ref('int_telemetry_derived') }}
     {% if is_incremental() %}
         where
-            ingested_at >= timestamp('{{ watermark }}')
+            {% if var('min_ts_override', none) %}
+                quantized_event_ts >= timestamp('{{ var("min_ts_override") }}')
+                {% if var('batch_end', none) %}
+                    and quantized_event_ts < timestamp('{{ var("batch_end") }}')
+                {% endif %}
+            {% else %}
+                ingested_at >= timestamp('{{ watermark }}')
+            {% endif %}
     {% endif %}
 ),
 
@@ -111,7 +125,7 @@ facility_events_forward_filled_filtered as (
         {{ selected_sensor_tags | join(', ') }},
         {{ fill_status_cols | join(', ') }},
         {{ cadence_fill_flags | join(', ') }}
-    from {{ ref('int_facility_events_forward_filled') }}
+    from {{ ref('int_telemetry_derived') }}
     {% if is_incremental() %}
         where
             quantized_event_ts >= (select min_ts from bounds)

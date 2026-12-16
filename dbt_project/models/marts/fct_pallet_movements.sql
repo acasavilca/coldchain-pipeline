@@ -1,6 +1,7 @@
 {{ config(
     materialized='incremental',
     incremental_strategy='insert_overwrite',
+    on_schema_change='sync_all_columns',
     partition_by={
         'field': 'arrival_date_utc',
         'data_type': 'date',
@@ -95,6 +96,11 @@ select
     total_dispatch_count_for_batch,
     is_batch_fully_closed_out_now,
     is_pallet_fully_dispatched,
+
+    -- Dispatch type and spoilage
+    dispatch_type_code,
+    is_spoilage_dump,
+    spoiled_net_fruit_mass_est_kg,
 
     -- Mass Metrics
     arrival_gross_fruit_mass_kg,

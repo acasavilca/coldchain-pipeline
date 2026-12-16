@@ -11,16 +11,11 @@
 
 {% if is_incremental() and execute %}
     {% set watermark = ingest_watermark(this, 'event_timestamp', hours=6) %}
+    {% set big_min_ts = '2100-01-01 00:00:00+00:00' if var('min_ts_override', none) else first_changed_partition_day(this, [ref('int_telemetry_sensor_gap_filled')]) %}
     {% set lower_bound_sql %}
-        select cast(timestamp(date(min(ts))) as string) as min_ts
+        select cast(least(timestamp('{{ big_min_ts }}'), coalesce(timestamp(date(min(ts))), timestamp('2100-01-01'))) as string) as min_ts
         from (
             select event_timestamp as ts
-            from {{ ref('int_telemetry_sensor_gap_filled') }}
-            where ingested_at >= timestamp('{{ watermark }}')
-
-            union all
-
-            select event_timestamp
             from {{ ref('int_crop_rotation_events_enriched') }}
             where ingested_at >= timestamp('{{ watermark }}')
 
@@ -49,6 +44,8 @@
             where ingested_at >= timestamp('{{ watermark }}')
         )
     {% endset %}
+    {# backfill batches override the lower bound: skip the whole-table scan, its result is replaced below #}
+    {% if var('min_ts_override', none) %}{% set lower_bound_sql = "select cast(null as string) as min_ts" %}{% endif %}
     {% set b = run_query(lower_bound_sql) %}
     {% set min_ts = b.columns[0].values()[0] %}
     {% if min_ts is none %}
@@ -130,6 +127,9 @@ telemetry_source_slice as (
         tag_name = 't_room_c'
         {% if is_incremental() %}
             and event_timestamp >= timestamp('{{ min_ts }}')
+            {% if var('batch_end', none) %}
+                and event_timestamp < timestamp('{{ var("batch_end") }}')
+            {% endif %}
         {% endif %}
 ),
 

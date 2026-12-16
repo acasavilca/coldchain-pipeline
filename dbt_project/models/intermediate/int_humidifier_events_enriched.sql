@@ -1,4 +1,12 @@
-{{ config(materialized='table') }}
+{{ config(
+    materialized='table',
+    partition_by={
+      "field": "event_timestamp",
+      "data_type": "timestamp",
+      "granularity": "day"
+    },
+    cluster_by=["location_id"]
+) }}
 
 with equipment_constants as (
     select

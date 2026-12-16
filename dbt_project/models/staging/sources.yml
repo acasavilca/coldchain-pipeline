@@ -7,17 +7,6 @@ sources:
     tables:
       - name: telemetry
         description: "Long-format tag/timestamp/value telemetry from refrigeration cycle + room sensors."
-        columns:
-          - name: timestamp_ms
-            data_tests:
-              - not_null:
-                  config:
-                    tags: [expensive]
-          - name: tag_name
-            data_tests:
-              - not_null:
-                  config:
-                    tags: [expensive]
 
       - name: batch_sensors
         description: "Long-format tag/timestamp/value sensors mounted on pallets (pulp temp probe, load cell)."

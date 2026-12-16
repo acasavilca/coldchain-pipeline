@@ -49,6 +49,14 @@ inbound_pallet_history_enriched as (
         on in_ord.fruit_type_code = c.fruit_type_code
 ),
 
+outbound_orders as (
+    select
+        location_id,
+        order_id,
+        dispatch_type_code
+    from {{ ref('stg_outbound_orders') }}
+),
+
 outbound_pallet_history as (
     select
         location_id,
@@ -91,6 +99,9 @@ pallet_history_joined as (
         o.recorded_pulp_temp_at_dispatch_c,
         o.quality_grade as quality_grade_at_dispatch,
         o.is_pallet_fully_dispatched,
+        ord.dispatch_type_code,
+        -- dispatch type -1 = spoilage dump (see seed_dispatch_type_reference); false for undispatched rows
+        coalesce(ord.dispatch_type_code = -1, false) as is_spoilage_dump,
         c.biological_shelf_life_ms,
         c.target_retention_limit_ms,
         timestamp_diff(o.event_timestamp, i.event_timestamp, millisecond) as pallet_dwell_time_ms,
@@ -105,6 +116,10 @@ pallet_history_joined as (
         on
             i.location_id = o.location_id
             and i.batch_id = o.batch_id
+    left join outbound_orders as ord
+        on
+            o.location_id = ord.location_id
+            and o.parent_order_id = ord.order_id
     inner join crop_variety_params as c
         on i.fruit_type_code = c.fruit_type_code
 ),
@@ -114,6 +129,7 @@ enriched as (
         * except (biological_shelf_life_ms, target_retention_limit_ms),
         (cumulative_dispatched_box_count = arrival_box_count) as is_batch_fully_closed_out_now,
         sum(dispatched_net_fruit_mass_est_kg) over (partition by location_id, batch_id) as cumulative_dispatched_net_mass_est_kg,
+        if(is_spoilage_dump, dispatched_net_fruit_mass_est_kg, 0.0) as spoiled_net_fruit_mass_est_kg,
         greatest(pallet_dwell_time_ms - biological_shelf_life_ms, 0.0) / 3600000 as hours_past_shelf_life,
         greatest(pallet_dwell_time_ms - target_retention_limit_ms, 0.0) / 3600000 as hours_past_target_retention_limit
     from pallet_history_joined

@@ -1,10 +1,237 @@
-{{ config(materialized='table') }}
+{{ config(
+    materialized='incremental',
+    incremental_strategy='insert_overwrite',
+    partition_by={
+      'field': 'quantized_event_ts',
+      'data_type': 'timestamp',
+      'granularity': 'day',
+      'copy_partitions': true
+    },
+    cluster_by=["location_id"]
+) }}
 
 {% set sensor_tags = var('telemetry_sensor_tags') %}
-
 {% set min_interval_msec = get_min_polling_interval_ms(sensor_tags) %}
 
-with compressor_events_detailed as (
+{% if is_incremental() %}
+    {% set watermark = ingest_watermark(this, 'quantized_event_ts', hours=6) %}
+{% endif %}
+
+with new_rows_ts_compressor as (
+    select phase_start_ts
+    from {{ ref('int_compressor_events_detailed') }}
+    {% if is_incremental() %}
+        where
+            {% if var('min_ts_override', none) %}
+                phase_start_ts >= timestamp('{{ var("min_ts_override") }}')
+                {% if var('batch_end', none) %}
+                    and phase_start_ts < timestamp('{{ var("batch_end") }}')
+                {% endif %}
+            {% else %}
+                ingested_at >= timestamp('{{ watermark }}')
+            {% endif %}
+    {% endif %}
+),
+
+new_rows_ts_humidifier as (
+    select event_timestamp
+    from {{ ref('int_humidifier_events_enriched') }}
+    {% if is_incremental() %}
+        where
+            {% if var('min_ts_override', none) %}
+                event_timestamp >= timestamp('{{ var("min_ts_override") }}')
+                {% if var('batch_end', none) %}
+                    and event_timestamp < timestamp('{{ var("batch_end") }}')
+                {% endif %}
+            {% else %}
+                ingested_at >= timestamp('{{ watermark }}')
+            {% endif %}
+    {% endif %}
+),
+
+new_rows_ts_door as (
+    select event_timestamp
+    from {{ ref('int_door_events_enriched') }}
+    {% if is_incremental() %}
+        where
+            {% if var('min_ts_override', none) %}
+                event_timestamp >= timestamp('{{ var("min_ts_override") }}')
+                {% if var('batch_end', none) %}
+                    and event_timestamp < timestamp('{{ var("batch_end") }}')
+                {% endif %}
+            {% else %}
+                ingested_at >= timestamp('{{ watermark }}')
+            {% endif %}
+    {% endif %}
+),
+
+new_rows_ts_crop as (
+    select event_timestamp
+    from {{ ref('int_crop_rotation_events_enriched') }}
+    {% if is_incremental() %}
+        where
+            {% if var('min_ts_override', none) %}
+                event_timestamp >= timestamp('{{ var("min_ts_override") }}')
+                {% if var('batch_end', none) %}
+                    and event_timestamp < timestamp('{{ var("batch_end") }}')
+                {% endif %}
+            {% else %}
+                ingested_at >= timestamp('{{ watermark }}')
+            {% endif %}
+    {% endif %}
+),
+
+new_rows_ts_refrigerant as (
+    select event_timestamp
+    from {{ ref('int_refrigerant_rotation_events_enriched') }}
+    {% if is_incremental() %}
+        where
+            {% if var('min_ts_override', none) %}
+                event_timestamp >= timestamp('{{ var("min_ts_override") }}')
+                {% if var('batch_end', none) %}
+                    and event_timestamp < timestamp('{{ var("batch_end") }}')
+                {% endif %}
+            {% else %}
+                ingested_at >= timestamp('{{ watermark }}')
+            {% endif %}
+    {% endif %}
+),
+
+new_rows_ts_excursion as (
+    select phase_start_ts
+    from {{ ref('int_temperature_excursion_events_enriched') }}
+    {% if is_incremental() %}
+        where
+            {% if var('min_ts_override', none) %}
+                phase_start_ts >= timestamp('{{ var("min_ts_override") }}')
+                {% if var('batch_end', none) %}
+                    and phase_start_ts < timestamp('{{ var("batch_end") }}')
+                {% endif %}
+            {% else %}
+                ingested_at >= timestamp('{{ watermark }}')
+            {% endif %}
+    {% endif %}
+),
+
+new_rows_ts_downtime as (
+    select phase_start_ts
+    from {{ ref('int_downtime_enriched') }}
+    {% if is_incremental() %}
+        where
+            {% if var('min_ts_override', none) %}
+                phase_start_ts >= timestamp('{{ var("min_ts_override") }}')
+                {% if var('batch_end', none) %}
+                    and phase_start_ts < timestamp('{{ var("batch_end") }}')
+                {% endif %}
+            {% else %}
+                ingested_at >= timestamp('{{ watermark }}')
+            {% endif %}
+    {% endif %}
+),
+
+new_rows_ts_defrost as (
+    select phase_start_ts
+    from {{ ref('int_defrost_events_enriched') }}
+    {% if is_incremental() %}
+        where
+            {% if var('min_ts_override', none) %}
+                phase_start_ts >= timestamp('{{ var("min_ts_override") }}')
+                {% if var('batch_end', none) %}
+                    and phase_start_ts < timestamp('{{ var("batch_end") }}')
+                {% endif %}
+            {% else %}
+                ingested_at >= timestamp('{{ watermark }}')
+            {% endif %}
+    {% endif %}
+),
+
+new_rows_ts_lp_trip as (
+    select event_timestamp
+    from {{ ref('int_lp_trip_events_enriched') }}
+    {% if is_incremental() %}
+        where
+            {% if var('min_ts_override', none) %}
+                event_timestamp >= timestamp('{{ var("min_ts_override") }}')
+                {% if var('batch_end', none) %}
+                    and event_timestamp < timestamp('{{ var("batch_end") }}')
+                {% endif %}
+            {% else %}
+                ingested_at >= timestamp('{{ watermark }}')
+            {% endif %}
+    {% endif %}
+),
+
+new_ts_unioned as (
+    select
+        timestamp(date(min(phase_start_ts))) as min_ts,
+        timestamp(date_add(date(max(phase_start_ts)), interval 1 day)) as max_ts
+    from new_rows_ts_compressor
+
+    union all
+
+    select
+        timestamp(date(min(event_timestamp))) as min_ts,
+        timestamp(date_add(date(max(event_timestamp)), interval 1 day)) as max_ts
+    from new_rows_ts_humidifier
+
+    union all
+
+    select
+        timestamp(date(min(event_timestamp))) as min_ts,
+        timestamp(date_add(date(max(event_timestamp)), interval 1 day)) as max_ts
+    from new_rows_ts_door
+
+    union all
+
+    select
+        timestamp(date(min(event_timestamp))) as min_ts,
+        timestamp(date_add(date(max(event_timestamp)), interval 1 day)) as max_ts
+    from new_rows_ts_crop
+
+    union all
+
+    select
+        timestamp(date(min(event_timestamp))) as min_ts,
+        timestamp(date_add(date(max(event_timestamp)), interval 1 day)) as max_ts
+    from new_rows_ts_refrigerant
+
+    union all
+
+    select
+        timestamp(date(min(phase_start_ts))) as min_ts,
+        timestamp(date_add(date(max(phase_start_ts)), interval 1 day)) as max_ts
+    from new_rows_ts_excursion
+
+    union all
+
+    select
+        timestamp(date(min(phase_start_ts))) as min_ts,
+        timestamp(date_add(date(max(phase_start_ts)), interval 1 day)) as max_ts
+    from new_rows_ts_downtime
+
+    union all
+
+    select
+        timestamp(date(min(phase_start_ts))) as min_ts,
+        timestamp(date_add(date(max(phase_start_ts)), interval 1 day)) as max_ts
+    from new_rows_ts_defrost
+
+    union all
+
+    select
+        timestamp(date(min(event_timestamp))) as min_ts,
+        timestamp(date_add(date(max(event_timestamp)), interval 1 day)) as max_ts
+    from new_rows_ts_lp_trip
+),
+
+bounds as (
+    select
+        min(min_ts) as min_ts,
+        max(max_ts) as max_ts
+    from new_ts_unioned
+),
+
+compressor_events_detailed as (
     select
         location_id,
         cycle_id,
@@ -15,6 +242,11 @@ with compressor_events_detailed as (
         switch_reason_code,
         cycle_has_anomaly
     from {{ ref('int_compressor_events_detailed') }}
+    {% if is_incremental() %}
+        where
+            phase_start_ts >= (select min_ts from bounds)
+            and phase_start_ts < (select max_ts from bounds)
+    {% endif %}
 ),
 
 humidifier_events_enriched as (
@@ -29,6 +261,11 @@ humidifier_events_enriched as (
         is_humidifying,
         cycle_has_anomaly
     from {{ ref('int_humidifier_events_enriched') }}
+    {% if is_incremental() %}
+        where
+            event_timestamp >= (select min_ts from bounds)
+            and event_timestamp < (select max_ts from bounds)
+    {% endif %}
 ),
 
 door_events_pivoted as (
@@ -43,6 +280,11 @@ door_events_pivoted as (
         any_value(case when door_id = 0 then opening_has_anomaly end) as internal_opening_anomalous,
         any_value(case when door_id = 1 then opening_has_anomaly end) as external_opening_anomalous
     from {{ ref('int_door_events_enriched') }}
+    {% if is_incremental() %}
+        where
+            event_timestamp >= (select min_ts from bounds)
+            and event_timestamp < (select max_ts from bounds)
+    {% endif %}
     group by 1, 2
 ),
 
@@ -54,6 +296,11 @@ crop_rotation_enriched as (
         fruit_type_code,
         rotation_is_anomalous
     from {{ ref('int_crop_rotation_events_enriched') }}
+    {% if is_incremental() %}
+        where
+            event_timestamp >= (select min_ts from bounds)
+            and event_timestamp < (select max_ts from bounds)
+    {% endif %}
 ),
 
 refrigerant_rotation_enriched as (
@@ -64,18 +311,29 @@ refrigerant_rotation_enriched as (
         refrigerant_code,
         rotation_is_anomalous
     from {{ ref('int_refrigerant_rotation_events_enriched') }}
+    {% if is_incremental() %}
+        where
+            event_timestamp >= (select min_ts from bounds)
+            and event_timestamp < (select max_ts from bounds)
+    {% endif %}
 ),
 
 temperature_excursion_enriched as (
     select
         location_id,
         excursion_id,
+        phase_seq,
         ingested_at,
         {{ quantize_timestamp_ms('phase_start_ts', min_interval_msec) }} as quantized_event_ts,
         temperature_compliance_status,
         excursion_block_has_gaps,
         primary_cause
     from {{ ref('int_temperature_excursion_events_enriched') }}
+    {% if is_incremental() %}
+        where
+            phase_start_ts >= (select min_ts from bounds)
+            and phase_start_ts < (select max_ts from bounds)
+    {% endif %}
     qualify row_number() over (
         partition by location_id, {{ quantize_timestamp_ms('phase_start_ts', min_interval_msec) }}
         order by phase_start_ts desc, phase_seq desc
@@ -91,6 +349,11 @@ downtime_enriched as (
         {{ quantize_timestamp_ms('phase_end_ts', min_interval_msec) }} as quantized_event_end_ts,
         phase_name
     from {{ ref('int_downtime_enriched') }}
+    {% if is_incremental() %}
+        where
+            phase_start_ts >= (select min_ts from bounds)
+            and phase_start_ts < (select max_ts from bounds)
+    {% endif %}
 ),
 
 downtime_filtered as (
@@ -118,6 +381,11 @@ defrost_enriched as (
         has_missing_rows,
         if(defrost_phase_code = 0 and defrost_cycle_id > 0, phase_start_ts, null) as last_defrost_end_ts
     from {{ ref('int_defrost_events_enriched') }}
+    {% if is_incremental() %}
+        where
+            phase_start_ts >= (select min_ts from bounds)
+            and phase_start_ts < (select max_ts from bounds)
+    {% endif %}
 ),
 
 lp_trip_enriched as (
@@ -130,6 +398,11 @@ lp_trip_enriched as (
         low_p_trip_episode_anomalous,
         if(not is_low_p_switch_tripped, event_timestamp, null) as last_lp_trip_switch_off_ts
     from {{ ref('int_lp_trip_events_enriched') }}
+    {% if is_incremental() %}
+        where
+            event_timestamp >= (select min_ts from bounds)
+            and event_timestamp < (select max_ts from bounds)
+    {% endif %}
 )
 
 select

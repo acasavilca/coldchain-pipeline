@@ -1,6 +1,5 @@
 {% test checkpoint_is_current(model, source_model, source_ts_col, ck_day_col='checkpoint_day') %}
 
-{%- set window_start = find_partition_ts(source_model) -%}
 
 with source_daily as (
     select
@@ -8,7 +7,7 @@ with source_daily as (
         date({{ source_ts_col }}) as source_day,
         ingested_at as source_ingested_at
     from {{ source_model }}
-    where {{ source_ts_col }} >= timestamp('{{ window_start }}')
+    where {{ test_window(source_ts_col, source_model) }}
     qualify row_number() over (
         partition by location_id, date({{ source_ts_col }})
         order by {{ source_ts_col }} desc
@@ -18,7 +17,7 @@ with source_daily as (
 ck_window as (
     select *
     from {{ model }}
-    where {{ ck_day_col }} >= date(timestamp('{{ window_start }}'))
+    where {{ test_window(ck_day_col, source_model, col_type='date') }}
 )
 
 select

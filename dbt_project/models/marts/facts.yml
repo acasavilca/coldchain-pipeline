@@ -140,8 +140,12 @@ models:
         data_tests:
           - not_null
 
-  - name: fct_compressor_performance
-    description: "Steady-state compressor performance readings (pressures, power, COP, volumetric efficiency) per location and timestamp, joined to the active refrigerant, fruit and compressor model."
+  - name: fct_compressor_performance_minutely
+    description: "Steady-state compressor performance aggregated to one row per location, minute, refrigerant, fruit and compressor model. Every metric is stored as a sum and a non-null count (sum_x, n_x) so hourly and daily roll-ups are exact; mean columns and cop (sum of cooling / sum of power) are provided for convenience. Permanent record: the 100 ms source rows are trimmed after 14 days."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [location_id, reading_minute_utc, active_refrigerant_code, active_fruit_type_code, compressor_model_code]
     columns:
       - name: location_id
         description: "Facility identifier; foreign key to dim_geographic_details."
@@ -151,32 +155,39 @@ models:
               arguments:
                 to: ref('dim_geographic_details')
                 field: location_id
-      - name: reading_ts
-        description: "Timestamp of the reading on the telemetry grid."
+      - name: reading_minute_utc
+        description: "Start of the UTC minute the row aggregates."
         data_tests:
           - not_null
       - name: active_refrigerant_code
-        description: "Refrigerant in service at the reading; foreign key to dim_operating_constants."
+        description: "Refrigerant in service during the minute; foreign key to dim_operating_constants."
         data_tests:
           - relationships:
               arguments:
                 to: ref('dim_operating_constants')
                 field: refrigerant_code
       - name: active_fruit_type_code
-        description: "Fruit type stored at the reading; foreign key to dim_crop_variety."
+        description: "Fruit type stored during the minute; foreign key to dim_crop_variety."
         data_tests:
           - relationships:
               arguments:
                 to: ref('dim_crop_variety')
                 field: fruit_type_code
+      - name: n_rows
+        description: "Number of steady-state 100 ms rows with a COP in the minute (at most 600)."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 1
+                max_value: 600
       - name: compressor_pressure_ratio
-        description: "Discharge-to-suction pressure ratio (always >= 1)."
+        description: "Mean discharge-to-suction pressure ratio over the minute (always >= 1)."
         data_tests:
           - dbt_utils.accepted_range:
               arguments:
                 min_value: 1
       - name: compressor_eta_volumetric
-        description: "Volumetric efficiency of the compressor, 0-1."
+        description: "Mean volumetric efficiency over the minute, 0-1."
         data_tests:
           - dbt_utils.accepted_range:
               arguments:
@@ -243,7 +254,7 @@ models:
                 to: ref('dim_dispatch_type')
                 field: dispatch_type_code
 
-  - name: fct_room_conditions_hourly
+  - name: agg_room_conditions_hourly
     description: "Hourly room-condition summary per location: time fractions in spec, in defrost, with a door open or with the low-pressure switch tripped, plus mean humidity."
     columns:
       - name: room_conditions_hk
@@ -270,8 +281,29 @@ models:
               arguments:
                 to: ref('dim_crop_variety')
                 field: fruit_type_code
+      - name: primary_refrigerant_code
+        description: "Refrigerant in use for most of the hour; foreign key to seed_refrigerant_physical_constants."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('seed_refrigerant_physical_constants')
+                field: refrigerant_code
+      - name: pct_time_compressor_on
+        description: "Percentage of the hour with the compressor running, stabilizing or steady state (0-100)."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 100
       - name: pct_time_in_temp_spec
-        description: "Percentage of the hour with room temperature in spec (0-100)."
+        description: "Percentage of the hour with room temperature in spec (0-100). Readings during planned downtime (shutdown and ramp-up) are classified like any other and count."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 100
+      - name: pct_time_in_temp_spec_excl_downtime
+        description: "Percentage of the non-downtime part of the hour with room temperature in spec (0-100); null when the whole hour is downtime."
         data_tests:
           - dbt_utils.accepted_range:
               arguments:
@@ -414,6 +446,17 @@ models:
                 field: quality_grade_code
                 by_column: fruit_type_code
                 to_by_column: fruit_type_code
+      - name: is_spoilage_dump
+        description: "True when the pallet left on a spoilage-dump order (dispatch type -1), meaning it was dumped past its biological shelf life rather than shipped to a customer. False for regular and force-clearing dispatches and for undispatched rows."
+        data_tests:
+          - not_null
+      - name: spoiled_net_fruit_mass_est_kg
+        description: "Estimated net fruit mass dumped on this movement when it is a spoilage dump; 0 otherwise."
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
       - name: quality_grade_at_dispatch
         description: "Quality grade at dispatch; never better than at arrival."
         data_tests:
@@ -463,6 +506,20 @@ models:
                 min_value: -0.000000001
       - name: unknown_time_pct
         description: "Percentage of the batch's monitored time with no reliable temperature (0-100)."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 100
+      - name: spoiled_net_fruit_mass_est_kg
+        description: "Estimated net fruit mass of the batch that was dumped on spoilage-dump orders (dispatch type -1); 0 when none."
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+      - name: spoiled_pct_of_arrival
+        description: "Spoiled net mass as a percentage of the batch's net arrival mass (0-100). Null when the arrival mass is zero or unknown."
         data_tests:
           - dbt_utils.accepted_range:
               arguments:

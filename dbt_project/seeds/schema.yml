@@ -219,6 +219,7 @@ seeds:
         country_code: string
         latitude: float64
         longitude: float64
+        elevation_m: float64
         iana_timezone: string
     columns:
       - name: location_id

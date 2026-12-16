@@ -1,6 +1,7 @@
 {{ config(
     materialized='incremental',
     incremental_strategy='insert_overwrite',
+    on_schema_change='sync_all_columns',
     partition_by={
       "field": "low_p_trip_episode_start_ts",
       "data_type": "timestamp",
@@ -13,8 +14,12 @@
     {% set checkpoint_table = ensure_checkpoint_table(ref('int_lp_trip_recovery_events')) %}
     {% set watermark = ingest_watermark(checkpoint_table, 'checkpoint_day', hours=6, ts_type='date') %}
 
+    {% set heavy_min_ts = first_changed_partition_day(this, [ref('int_telemetry_derived')]) %}
     {% set raw_lower_bound_sql %}
-        select cast(timestamp(date(min(ts))) as string) as raw_min_ts
+        select cast(timestamp(date(least(
+            coalesce(min(ts), timestamp('2100-01-01')),
+            timestamp('{{ heavy_min_ts }}')
+        ))) as string) as raw_min_ts
         from (
             select event_timestamp as ts
             from {{ ref('int_lp_trip_events_enriched') }}
@@ -24,12 +29,6 @@
 
             select lp_trip_switch_off_ts as ts
             from {{ ref('int_lp_trip_recovery_events') }}
-            where ingested_at >= timestamp('{{ watermark }}')
-
-            union all
-
-            select quantized_event_ts as ts
-            from {{ ref('int_telemetry_derived') }}
             where ingested_at >= timestamp('{{ watermark }}')
         )
     {% endset %}

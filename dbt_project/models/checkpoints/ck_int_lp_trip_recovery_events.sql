@@ -10,22 +10,10 @@
 ) }}
 
 {% if is_incremental() and execute %}
-    {% set lower_bound_sql %}
-        select cast(timestamp(date(min(event_timestamp))) as string) as min_ts
-        from {{ ref('int_room_temperature_compliance_readings') }}
-        where ingested_at >= {% if var('cutoff_override', none) %}
-            timestamp('{{ var("cutoff_override") }}')
-        {% else %}
-            (select timestamp_sub(max(t.ingested_at), interval 6 hour) from {{ this }} as t)
-        {% endif %}
-    {% endset %}
-    {% set b = run_query(lower_bound_sql) %}
-    {% set min_ts = b.columns[0].values()[0] %}
-    {% if min_ts is none %}
-        {% set min_ts = '2100-01-01 00:00:00+00:00' %}
-    {% endif %}
     {% if var('min_ts_override', none) %}
         {% set min_ts = var('min_ts_override') %}
+    {% else %}
+        {% set min_ts = first_changed_partition_day(this, [ref('int_room_temperature_compliance_readings')]) %}
     {% endif %}
 {% endif %}
 
@@ -36,9 +24,14 @@ with day_partitioned_readings_slice as (
         date(event_timestamp) as checkpoint_day,
         max(event_timestamp) over (partition by location_id) as latest_reading_ts
     from {{ ref('int_room_temperature_compliance_readings') }}
-    {% if is_incremental() %}
-        where event_timestamp >= timestamp('{{ min_ts }}')
-    {% endif %}
+    where
+        true
+        {% if is_incremental() %}
+            and event_timestamp >= timestamp('{{ min_ts }}')
+        {% endif %}
+        {% if var('batch_end', none) %}
+            and event_timestamp < timestamp('{{ var("batch_end") }}')
+        {% endif %}
     qualify row_number() over (partition by location_id, date(event_timestamp) order by event_timestamp desc) = 1
 ),
 
@@ -47,7 +40,11 @@ recovery_events_slice as (
         location_id,
         lp_trip_switch_off_ts
     from {{ ref('int_lp_trip_recovery_events') }}
-    where recovery_ts is null
+    where
+        recovery_ts is null
+        {% if var('batch_end', none) %}
+            and lp_trip_switch_off_ts < timestamp('{{ var("batch_end") }}')
+        {% endif %}
     -- qualify row_number() over (partition by location_id, date() order by lp_trip_switch_off_ts asc) = 1
 ),
 
@@ -56,7 +53,11 @@ lp_trip_events_slice as (
         location_id,
         event_timestamp as last_lp_trip_switch_off_ts
     from {{ ref('int_lp_trip_events_enriched') }}
-    where not is_low_p_switch_tripped
+    where
+        not is_low_p_switch_tripped
+        {% if var('batch_end', none) %}
+            and event_timestamp < timestamp('{{ var("batch_end") }}')
+        {% endif %}
     qualify row_number() over (partition by location_id order by event_timestamp desc) = 1
 )
 

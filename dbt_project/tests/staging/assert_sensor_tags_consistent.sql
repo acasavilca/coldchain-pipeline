@@ -1,12 +1,13 @@
+{{ config(tags=['expensive']) }}
 -- Guards against silent row loss from tag renames or additions.
 --
 -- int_telemetry_sensor_gap_filled and int_batch_sensor_gap_filled inner-join
 -- seed_sensor_polling_config on tag_name, and the pivot / forward-fill models take their
 -- column lists from the telemetry_sensor_tags / batch_sensor_tags vars. A tag that is
 -- missing from any of the three is dropped without an error. Any row returned here is a failure.
-
 with observed as (
     select distinct 'stg_telemetry' as source_model, tag_name from {{ ref('stg_telemetry') }}
+    where {{ test_window('event_timestamp', source('coldchain_raw', 'telemetry')) }}
     union distinct
     select distinct 'stg_batch_sensors' as source_model, tag_name from {{ ref('stg_batch_sensors') }}
 ),

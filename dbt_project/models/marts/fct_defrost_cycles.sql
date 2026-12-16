@@ -1,6 +1,7 @@
 {{ config(
     materialized='incremental',
     incremental_strategy='insert_overwrite',
+    on_schema_change='sync_all_columns',
     partition_by={
       "field": "defrost_cycle_start_ts",
       "data_type": "timestamp",
@@ -11,8 +12,12 @@
 
 {% if is_incremental() and execute %}
     {% set watermark = ingest_watermark(this, 'defrost_cycle_start_ts', hours=6) %}
+    {% set heavy_min_ts = first_changed_partition_day(this, [ref('int_telemetry_derived')]) %}
     {% set raw_lower_bound_sql %}
-        select cast(timestamp(date(min(ts))) as string) as raw_min_ts
+        select cast(timestamp(date(least(
+            coalesce(min(ts), timestamp('2100-01-01')),
+            timestamp('{{ heavy_min_ts }}')
+        ))) as string) as raw_min_ts
         from (
             select phase_start_ts as ts
             from {{ ref('int_defrost_events_enriched') }}
@@ -22,12 +27,6 @@
 
             select defrost_end_ts as ts
             from {{ ref('int_defrost_recovery_events') }}
-            where ingested_at >= timestamp('{{ watermark }}')
-
-            union all
-
-            select quantized_event_ts as ts
-            from {{ ref('int_telemetry_derived') }}
             where ingested_at >= timestamp('{{ watermark }}')
         )
     {% endset %}

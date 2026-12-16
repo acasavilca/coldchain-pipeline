@@ -69,12 +69,6 @@ models:
           arguments:
             combination_of_columns: [location_id, downtime_seq_id]
 
-  - name: int_facility_events_forward_filled
-    description: "Facility state and sensor columns forward-filled on the quantised grid; each day is seeded from the previous day's checkpoint."
-
-  - name: int_facility_events_joined
-    description: "Quantised telemetry joined to the state-transitions timeline (compressor, humidifier, doors, defrost, downtime, excursions) per location and timestamp."
-
   - name: int_humidifier_cycles
     description: "One row per humidifier cycle per location with on/off durations, start/end timestamps and an anomaly flag."
     data_tests:
@@ -108,16 +102,13 @@ models:
             combination_of_columns: [location_id, event_timestamp]
 
   - name: int_room_temperature_compliance_readings
-    description: "Room temperature readings labelled in_spec, out_of_spec, downtime or unknown, with the defrost, door and low-pressure context at each reading."
+    description: "Room temperature readings labelled in_spec, out_of_spec or unknown (readings during planned downtime are classified like any other), with the defrost, door, low-pressure and downtime-phase context at each reading."
 
   - name: int_state_transitions_timeline
     description: "Full outer join of all state-change sources (compressor, humidifier, doors, crop and refrigerant rotation, excursions, downtime, defrost, LP trips) on location and quantised timestamp."
 
   - name: int_telemetry_derived
-    description: "Quantised, forward-filled telemetry with derived physical quantities (dew point, pressures, superheat, COP inputs). 864,000 rows per location-day."
-
-  - name: int_telemetry_forward_filled
-    description: "Quantised telemetry sensors forward-filled within the day, seeded from the previous day's checkpoint; fill status per sensor."
+    description: "Quantised telemetry with sensor and facility-state forward fill (seeded from ck_int_telemetry_derived across batches) and derived physical quantities (dew point, pressures, superheat, volumetric efficiency, cooling capacity, COP). 864,000 rows per location-day; day partitions older than the retention window are trimmed."
 
   - name: int_telemetry_sensor_gap_filled
     description: "Raw telemetry sensor readings with short gaps forward-filled up to the polling-interval multiple; fill_status marks real, forward_filled or unknown."
@@ -130,7 +121,7 @@ models:
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
-            combination_of_columns: [location_id, excursion_id, phase_seq]
+            combination_of_columns: [location_id, phase_seq]
 
   - name: int_temperature_telemetry_labeled
     description: "Room temperature telemetry labelled with the state context (defrost phase, door count, LP trip) as of each reading."

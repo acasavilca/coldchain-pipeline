@@ -1,6 +1,7 @@
 {{ config(
     materialized='incremental',
     incremental_strategy='insert_overwrite',
+    on_schema_change='sync_all_columns',
     partition_by={
       "field": "compressor_cycle_start_ts",
       "data_type": "timestamp",
@@ -11,21 +12,16 @@
 
 {% if is_incremental() and execute %}
     {% set watermark = ingest_watermark(this, 'compressor_cycle_start_ts', hours=6) %}
-    {% set raw_lower_bound_sql %}
-        select cast(timestamp(date(min(ts))) as string) as raw_min_ts
-        from (
-            select phase_start_ts as ts
-            from {{ ref('int_compressor_events_detailed') }}
-            where ingested_at >= timestamp('{{ watermark }}')
-
-            union all
-
-            select quantized_event_ts as ts
-            from {{ ref('int_telemetry_derived') }}
-            where ingested_at >= timestamp('{{ watermark }}')
-        )
+    {% set heavy_min_ts = first_changed_partition_day(this, [ref('int_telemetry_derived')]) %}
+    {% set ledger_lower_bound_sql %}
+        select cast(timestamp(date(least(
+            coalesce(min(phase_start_ts), timestamp('2100-01-01')),
+            timestamp('{{ heavy_min_ts }}')
+        ))) as string) as raw_min_ts
+        from {{ ref('int_compressor_events_detailed') }}
+        where ingested_at >= timestamp('{{ watermark }}')
     {% endset %}
-    {% set b = run_query(raw_lower_bound_sql) %}
+    {% set b = run_query(ledger_lower_bound_sql) %}
     {% set raw_min_ts = b.columns[0].values()[0] %}
     {% if raw_min_ts is none %}
         {% set raw_min_ts = '2100-01-01 00:00:00+00:00' %}

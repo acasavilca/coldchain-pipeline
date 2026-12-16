@@ -1,0 +1,34 @@
+version: 2
+
+models:
+  - name: rpt_compressor_envelope_hourly
+    description: "Dashboard-facing view: hourly steady-state compressor performance (from agg_compressor_performance_hourly) joined to hourly room and ambient conditions and the primary refrigerant and fruit (from agg_room_conditions_hourly). One row per (location_id, reading_hour_utc); hours with no steady-state compressor rows are absent."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [location_id, reading_hour_utc]
+    columns:
+      - name: t_ambient_c
+        description: "Mean ambient air temperature over the hour, from weather data."
+        data_tests:
+          - not_null
+
+  - name: rpt_pipeline_stats
+    description: "Dashboard-facing one-row table of headline numbers for the index page: raw telemetry row count (read from the raw source, which is never trimmed), number of locations, first and last reading date, and days of data (from agg_room_conditions_hourly)."
+    columns:
+      - name: raw_telemetry_rows
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 1
+      - name: n_locations
+        data_tests:
+          - not_null
+      - name: days_of_data
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 1
+
