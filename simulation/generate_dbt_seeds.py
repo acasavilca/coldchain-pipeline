@@ -263,6 +263,7 @@ def generate_location_parameters_seeds(facility_cfg: dict, evaporator_cfg: dict,
             "country_code": country_details["code"],
             "latitude": latitude,
             "longitude": longitude,
+            "elevation_m": location_data["elevation_m"],
             "iana_timezone": iana_timezone,
         })
 
@@ -297,7 +298,7 @@ def generate_location_parameters_seeds(facility_cfg: dict, evaporator_cfg: dict,
 
     write_csv(
         out_dir / "seed_location_details.csv",
-        ["location_id", "region", "country_name", "country_code", "latitude", "longitude", "iana_timezone"],
+        ["location_id", "region", "country_name", "country_code", "latitude", "longitude", "elevation_m", "iana_timezone"],
         location_details_rows,
     )
 

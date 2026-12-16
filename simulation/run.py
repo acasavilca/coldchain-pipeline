@@ -122,7 +122,7 @@ def run(args: argparse.Namespace) -> None:
     from array_builders import load_json_files, build_all_parameter_arrays, build_ephemeral_arrays
     from run_setup import (
         retrieve_satellite_data, prepare_forcing_arrays, join_downtimes,
-        initialize_first_run_state, process_schedules, enforce_dtypes, fix_timestamps,
+        initialize_first_run_state, process_schedules, process_heater_failure_schedule, enforce_dtypes, fix_timestamps,
     )
     from engine import run_simulator
     from state_persistence import save_run_state, load_run_state
@@ -314,7 +314,14 @@ def run(args: argparse.Namespace) -> None:
         )
 
     # Folds leftover schedule rows saved in the state with the config-declared schedule.
-    input_schedule_arrays = join_downtimes(facility_cfg, location_id=location_id, state_file_path=str(state_npz))
+    sched = SIM_DIR / "configs" / f"downtime_schedule_location_{location_id}.json"
+    input_schedule_arrays = join_downtimes(
+        facility_cfg,
+        location_id=location_id,
+        state_file_path=str(state_npz),
+        input_schedule=sched if sched.exists() else SIM_DIR / "configs" / "downtime_schedule.json",
+    )
+
     (
         state_arrays["downtime_timestamps_ms_vector"],
         state_arrays["valid_crop_rotation_timestamps_ms_vector"],
@@ -330,10 +337,18 @@ def run(args: argparse.Namespace) -> None:
         parameter_arrays["room_configurations_int64_vector"][M.IDX_ROOM_CFG_DT_ENGINE_MS],
     )
 
+    heater_failure_timestamps_ms_vector = process_heater_failure_schedule(
+        input_schedule_arrays["input_heater_failure_timestamps_ms_matrix"],
+        state_arrays["room_state_int64_vector"],
+        start_ms, end_ms,
+        parameter_arrays["room_configurations_int64_vector"][M.IDX_ROOM_CFG_DT_ENGINE_MS],
+    )
+
     t0 = time.perf_counter()
     run_simulator(
         **state_arrays, **forcing_data, **parameter_arrays, **ephemeral_arrays,
         sim_end_epoch_ms=end_ms, rng=rng,
+        heater_failure_timestamps_ms_vector=heater_failure_timestamps_ms_vector,
     )
     print(f"Execution time: {time.perf_counter() - t0:.2f} s for {sim_hours:.4g} simulated hours "
           f"(includes numba compilation on a cold cache).")

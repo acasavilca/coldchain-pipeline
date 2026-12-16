@@ -51,11 +51,12 @@ def calculate_time_dependent_weights(
     # Get month idx
     month_idx = int(month_local) - 1
 
-    # If an out-of-bounds historical year drops in, lock to maximum boundary capacity
+    # If an out-of-bounds historical year drops in, lock to the last year that has a weight.
+    # The matrix is (years, 12 months): the year axis is shape[0].
     if year_row_idx < 0:
         year_row_idx = 0
-    elif year_row_idx >= historical_yield_matrix.shape[1]:
-        year_row_idx = historical_yield_matrix.shape[1] - 1
+    elif year_row_idx >= historical_yield_matrix.shape[0]:
+        year_row_idx = historical_yield_matrix.shape[0] - 1
 
     # Extract the base climate yield modifier
     climate_yield_weight = historical_yield_matrix[year_row_idx, month_idx]

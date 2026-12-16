@@ -304,6 +304,21 @@ def update_downtime_and_ramp_up_schedule(
     room_ephemeral_int64_vector[IDX_ROOM_EPHEMERAL_DOWNTIME_SCHEDULED]            = downtime_scheduled
     room_ephemeral_int64_vector[IDX_ROOM_EPHEMERAL_DOWNTIME_SAFE_FOR_SHUTDOWN]    = downtime_safe_for_shutdown
 
+@njit
+def update_defrost_heater_failure_schedule(
+    room_state_int64_vector,
+    room_ephemeral_int64_vector,
+    heater_failure_timestamps_ms_vector,
+):
+    heater_failure_idx = room_ephemeral_int64_vector[IDX_ROOM_EPHEMERAL_HEATER_FAILURE_IDX]
+    if heater_failure_idx < len(heater_failure_timestamps_ms_vector):
+        epoch_timestamp_ms = room_state_int64_vector[IDX_ROOM_STATE_EPOCH_TIMESTAMP_MS]
+        if epoch_timestamp_ms == heater_failure_timestamps_ms_vector[heater_failure_idx]:
+            room_state_int64_vector[IDX_ROOM_STATE_DEFROST_HEATER_HEALTHY] = 0
+        if epoch_timestamp_ms == heater_failure_timestamps_ms_vector[heater_failure_idx + 1]:
+            room_state_int64_vector[IDX_ROOM_STATE_DEFROST_HEATER_HEALTHY] = 1
+            room_ephemeral_int64_vector[IDX_ROOM_EPHEMERAL_HEATER_FAILURE_IDX] = heater_failure_idx + 2
+
 
 @njit
 def derive_fixed_hardware_parameters(

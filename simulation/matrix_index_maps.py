@@ -802,8 +802,10 @@ IDX_ROOM_EPHEMERAL_DEFROST_EVENT_WRITE_IDX = 21
 IDX_ROOM_EPHEMERAL_LP_TRIP_EVENT_WRITE_IDX = 22
 # Next free row of room_telemetry_matrix (one row per sensor-polling tick, not per step).
 IDX_ROOM_EPHEMERAL_TELEMETRY_EXPORT_WRITE_IDX = 23
+# Scan pointer into heater_failure_timestamps_ms_vector (start/end pairs), like IDX_ROOM_EPHEMERAL_DOWNTIME_IDX.
+IDX_ROOM_EPHEMERAL_HEATER_FAILURE_IDX = 24
 
-N_ROOM_EPHEMERAL_INT64_FIELDS = 24
+N_ROOM_EPHEMERAL_INT64_FIELDS = 25
 
 
 # ==============================================================================

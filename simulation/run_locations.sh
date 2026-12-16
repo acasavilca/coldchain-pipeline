@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 
 # 1. Set default values
-LOCATIONS="1 2 3 4 5 6 7 8 9 10"
+LOCATIONS="1 2 3 4"
 MAX_PARALLEL=4
 START_DATE="2025-04-30T19:00:00"
+FRUIT="avocado"
 DAYS=1
 ITERATIONS=30
 
@@ -13,6 +14,7 @@ usage() {
     echo "  -l, --locations \"1 2 3\"   Space-separated location IDs (default: \"$LOCATIONS\")"
     echo "  -p, --parallel N          Max parallel processes (default: $MAX_PARALLEL)"
     echo "  -s, --start-date DATE     Start date ISO string (default: $START_DATE)"
+    echo "  -f, --fruit NAME          Starting fruit type for cold start (default: $FRUIT)"
     echo "  -d, --days N              Days per run (default: $DAYS)"
     echo "  -i, --iterations N        Number of sequential iterations (default: $ITERATIONS)"
     echo "  -h, --help                Show this help message"
@@ -32,6 +34,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         -s|--start-date)
             START_DATE="$2"
+            shift 2
+            ;;
+        -f|--fruit)
+            FRUIT="$2"
             shift 2
             ;;
         -d|--days)
@@ -57,11 +63,13 @@ mkdir -p logs
 # 3. Export variables so the inner bash -c subshells can read them
 echo "Running locations [$LOCATIONS] with max $MAX_PARALLEL parallel jobs..."
 
+export START_DATE FRUIT DAYS ITERATIONS
+
 echo "$LOCATIONS" | tr ' ' '\n' | xargs -P "$MAX_PARALLEL" -I {} bash -c '
     loc="$1"
     echo "Starting location $loc"
     for i in $(seq 1 "$ITERATIONS"); do
-        python run.py --location "$loc" --start-date "$START_DATE" --days "$DAYS" --no-run-outputs || {
+        python run.py --location "$loc" --start-date "$START_DATE" --fruit "$FRUIT" --days "$DAYS" --no-run-outputs || {
             echo "Location $loc failed on iteration $i"
             break
         }
