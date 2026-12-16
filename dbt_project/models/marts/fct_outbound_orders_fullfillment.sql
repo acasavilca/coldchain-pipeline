@@ -1,6 +1,7 @@
 {{ config(
     materialized='incremental',
     incremental_strategy='insert_overwrite',
+    on_schema_change='sync_all_columns',
     partition_by={
         'field': 'order_date_utc',
         'data_type': 'date',

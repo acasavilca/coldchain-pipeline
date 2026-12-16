@@ -4,43 +4,23 @@
     partition_by={
       'field': 'quantized_event_ts',
       'data_type': 'timestamp',
-      'granularity': 'day'
+      'granularity': 'day',
+      'copy_partitions': true
     },
     cluster_by=['location_id', 'batch_id']
 ) }}
 
-{% if is_incremental() %}
-    {% set watermark = ingest_watermark(this, 'quantized_event_ts', hours=6) %}
-{% endif %}
-
 {% set sensor_tags = var('batch_sensor_tags') %}
 {% set min_interval_msec = get_min_polling_interval_ms(sensor_tags) %}
 
-with new_rows as (
-    select event_timestamp
-    from {{ ref('int_batch_sensor_gap_filled') }}
-    {% if is_incremental() %}
-        where
-            ingested_at >= timestamp('{{ watermark }}')
+{% if is_incremental() and execute %}
+    {# {% set watermark = ingest_watermark(this, 'quantized_event_ts', hours=6) %} #}
+    {% if var('min_ts_override', none) %}
+        {% set min_ts = var('min_ts_override') %}
+    {% else %}
+        {% set min_ts = first_changed_partition_day(this, [ref('int_batch_sensor_gap_filled')]) %}
     {% endif %}
-),
-
-bounds as (
-    select
-        timestamp(date(min(event_timestamp))) as min_ts,
-        timestamp(date_add(date(max(event_timestamp)), interval 1 day)) as max_ts
-    from new_rows
-),
-
-filled as (
-    select *
-    from {{ ref('int_batch_sensor_gap_filled') }}
-    {% if is_incremental() %}
-        where
-            event_timestamp >= (select min_ts from bounds)
-            and event_timestamp < (select max_ts from bounds)
-    {% endif %}
-)
+{% endif %}
 
 select
     location_id,
@@ -52,5 +32,12 @@ select
     {% for tag in sensor_tags %}
         , any_value(case when tag_name = '{{ tag }}' then fill_status end) is null as is_{{ tag }}_cadence_filled
     {% endfor %}
-from filled
+from {{ ref('int_batch_sensor_gap_filled') }}
+{% if is_incremental() %}
+    where
+        event_timestamp >= timestamp('{{ min_ts }}')
+        {% if var('batch_end', none) %}
+            and event_timestamp < timestamp('{{ var("batch_end") }}')
+        {% endif %}
+{% endif %}
 group by 1, 2, 3, 4

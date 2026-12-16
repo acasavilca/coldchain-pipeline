@@ -1,0 +1,9 @@
+.evidence/
+node_modules
+Dockerfile
+.dockerignore
+README.md
+CLAUDE.md
+AGENTS.md
+*.bak
+pages/*.bak

@@ -67,6 +67,7 @@ Thumbs.db
 
 # local backups and scratch
 backups/
+scratchpad/
 *.bak
 *.bak.*
 *.tgz
@@ -87,8 +88,12 @@ simulation/weather/location_*/
 docs/img/*
 !docs/img/header-dark.svg
 !docs/img/header-light.svg
-!docs/img/hero-power-dark.png
-!docs/img/hero-power-light.png
+!docs/img/double-whammy-light.png
+!docs/img/double-whammy-dark.png
+!docs/img/example-a-light.png
+!docs/img/example-b-light.png
+!docs/img/example-a-dark.png
+!docs/img/example-b-dark.png
 simulation/runs_old_keep/
 
 # old test scripts superseded by test_helpers/
@@ -123,3 +128,13 @@ dbt_project/uv.lock
 
 # dated local backups (.bak_YYYY-MM-DD...)
 *.bak_*
+
+# local run logs and diagnostics (include a generated dbt test profile)
+logs/
+
+# simulator outputs from the buggy pre-fix run
+simulation/runs_buggy_*/
+
+# Evidence template AI-agent scaffolding
+dashboard/AGENTS.md
+dashboard/CLAUDE.md

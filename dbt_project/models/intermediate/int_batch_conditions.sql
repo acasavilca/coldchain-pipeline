@@ -13,18 +13,10 @@
 
 {% if is_incremental() and execute %}
     {% set watermark = ingest_watermark(this, 'state_day', hours=6, ts_type='date') %}
-    {% set lower_bound_sql %}
-        select cast(timestamp(date(min(quantized_event_ts))) as string) as min_ts
-        from {{ ref('int_batch_sensors_with_room_conditions') }}
-        where ingested_at >= timestamp('{{ watermark }}')
-    {% endset %}
-    {% set b = run_query(lower_bound_sql) %}
-    {% set min_ts = b.columns[0].values()[0] %}
-    {% if min_ts is none %}
-        {% set min_ts = '2100-01-01 00:00:00+00:00' %}
-    {% endif %}
     {% if var('min_ts_override', none) %}
         {% set min_ts = var('min_ts_override') %}
+    {% else %}
+        {% set min_ts = first_changed_partition_day(this, [ref('int_batch_sensors_with_room_conditions')]) %}
     {% endif %}
 {% endif %}
 
@@ -84,7 +76,11 @@ source_slice as (
     inner join fruit_parameters as p
         on h.fruit_type_code = p.fruit_type_code
     {% if is_incremental() %}
-        where t.quantized_event_ts >= timestamp('{{ min_ts }}')
+        where
+            t.quantized_event_ts >= timestamp('{{ min_ts }}')
+            {% if var('batch_end', none) %}
+                and t.quantized_event_ts < timestamp('{{ var("batch_end") }}')
+            {% endif %}
     {% endif %}
 ),
 
@@ -226,8 +222,8 @@ intervals as (
         abs(t.prev_t_pulp_c - p.setpoint) <= tolerance as in_band,
         abs(t.prev_t_pulp_c - p.setpoint) > tolerance as out_band,
         t.prev_t_pulp_c > p.heat as above_heat,
-        coalesce(t.prev_t_pulp_c < p.chilling, false) as below_chill,
-        coalesce(t.prev_t_pulp_c < p.freezing, false) as below_freeze
+        t.prev_t_pulp_c < p.chilling as below_chill,
+        t.prev_t_pulp_c < p.freezing as below_freeze
     from temperature_series_with_lag as t
     inner join fruit_parameters as p
         on t.fruit_type_code = p.fruit_type_code
@@ -252,8 +248,18 @@ temperature_aggregate as (
         sum(if(in_band, credited, 0))      as in_band_msec,
         sum(if(out_band, credited, 0))     as out_band_msec,
         sum(if(above_heat, credited, 0))   as above_heat_msec,
-        sum(if(below_chill, credited, 0))  as below_chill_msec,
-        sum(if(below_freeze, credited, 0)) as below_freeze_msec,
+        sum(
+            case
+                when below_chill then credited
+                when not below_chill then 0
+            end
+        ) as below_chill_msec,
+        sum(
+            case
+                when below_freeze then credited
+                when not below_freeze then 0
+            end
+        ) as below_freeze_msec,
         sum(unknown_msec) as unknown_msec
     from intervals
     group by 1, 2, 3
@@ -305,8 +311,8 @@ cumulative as (
         coalesce(s.in_band_msec, 0) + coalesce(sum(agg.in_band_msec) over w, 0) as in_band_msec,
         coalesce(s.out_band_msec, 0) + coalesce(sum(agg.out_band_msec) over w, 0) as out_band_msec,
         coalesce(s.above_heat_msec, 0) + coalesce(sum(agg.above_heat_msec) over w, 0) as above_heat_msec,
-        coalesce(s.below_chill_msec, 0) + coalesce(sum(agg.below_chill_msec) over w, 0) as below_chill_msec,
-        coalesce(s.below_freeze_msec, 0) + coalesce(sum(agg.below_freeze_msec) over w, 0) as below_freeze_msec,
+        coalesce(s.below_chill_msec, 0) + sum(agg.below_chill_msec) over w as below_chill_msec,
+        coalesce(s.below_freeze_msec, 0) + sum(agg.below_freeze_msec) over w as below_freeze_msec,
         coalesce(s.unknown_msec, 0) + coalesce(sum(agg.unknown_msec) over w, 0) as unknown_msec,
         coalesce(s.n_temp, 0) + coalesce(sum(agg.n_temp) over w, 0) as n_temp,
         (

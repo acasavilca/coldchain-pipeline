@@ -15,20 +15,10 @@
 {% set fill_lookback_ms = (get_max_polling_interval_ms(sensor_tags) * fill_multiplier) | int %}
 
 {% if is_incremental() and execute %}
-    {% set watermark = ingest_watermark(this, 'event_timestamp', hours=6) %}
-    {% set bounds_sql %}
-        select
-          cast(timestamp(date(min(cast(event_timestamp as timestamp)))) as string) as min_ts,
-          cast(timestamp(date_add(date(max(cast(event_timestamp as timestamp)) + interval 1 minute), interval 1 day)) as string) as max_ts
-        from {{ source('coldchain_raw', 'batch_sensors') }}
-        where cast(loaded_at as timestamp) >= timestamp('{{ watermark }}')
-    {% endset %}
-    {% set b = run_query(bounds_sql) %}
-    {% set min_ts = b.columns[0].values()[0] %}
-    {% set max_ts = b.columns[1].values()[0] %}
-    {% if min_ts is none %}
-        {% set min_ts = '2100-01-01 00:00:00+00:00' %}
-        {% set max_ts = '2100-01-02 00:00:00+00:00' %}
+    {% if var('min_ts_override', none) %}
+        {% set min_ts = var('min_ts_override') %}
+    {% else %}
+        {% set min_ts = first_changed_partition_day(this, [source('coldchain_raw', 'batch_sensors')]) %}
     {% endif %}
 {% endif %}
 
@@ -45,7 +35,9 @@ source_slice as (
     {% if is_incremental() %}
         where
             event_timestamp >= timestamp_sub(timestamp('{{ min_ts }}'), interval {{ fill_lookback_ms }} millisecond)
-            and event_timestamp < timestamp('{{ max_ts }}')
+            {% if var('batch_end', none) %}
+                and event_timestamp < timestamp('{{ var("batch_end") }}')
+            {% endif %}
     {% endif %}
 ),
 

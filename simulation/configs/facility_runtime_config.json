@@ -14,6 +14,7 @@
         "name": "Chao (Virú Valley)",
         "latitude": -8.5771,
         "longitude": -78.5661,
+        "elevation_m": 475.0,
         "ambient_design_temperature_c": 25.0,
         "soil_temperature_54cm_fallback": 25.0
       },
@@ -23,15 +24,17 @@
         "name": "Ica (Villacurí Valley)",
         "latitude": -14.0678,
         "longitude": -75.7286,
+        "elevation_m": 408.0,
         "ambient_design_temperature_c": 25.0,
         "soil_temperature_54cm_fallback": 25.0
       },
       "3": {
         "id_code": 3,
         "rng_seed": 1003,
-        "name": "Chincha",
+        "name": "Chincha (Chincha Valley)",
         "latitude": -13.4167,
         "longitude": -76.1333,
+        "elevation_m": 100.0,
         "ambient_design_temperature_c": 25.0,
         "soil_temperature_54cm_fallback": 25.0
       },
@@ -41,6 +44,7 @@
         "name": "Arequipa (Majes / Pedregal Valley)",
         "latitude": -16.3235,
         "longitude": -72.2081,
+        "elevation_m": 1451.0,
         "ambient_design_temperature_c": 25.0,
         "soil_temperature_54cm_fallback": 25.0
       }
@@ -453,7 +457,7 @@
         0.50, 0.85, 1.15, 1.40, 1.30, 0.95
       ],
       "historical_yearly_trend_weights": {
-        "2022": 1.00, "2023": 1.04, "2024": 0.60, "2025": 1.18, "2026": 1.17
+        "2022": 1.00, "2023": 1.04, "2024": 0.60, "2025": 1.18, "2026": 1.17, "2027": 1.16, "2028": 1.20
       },
 
       "scheduler_base_probability_urgent_ship": 0.15,
@@ -545,7 +549,7 @@
         1.40, 1.20, 0.60, 0.30, 0.15, 0.10
       ],
       "historical_yearly_trend_weights": {
-        "2022": 1.00, "2023": 1.40, "2024": 1.25, "2025": 1.73, "2026": 1.83
+        "2022": 1.00, "2023": 1.40, "2024": 1.25, "2025": 1.73, "2026": 1.83, "2027": 1.88, "2028": 1.92
       },
 
       "scheduler_base_probability_urgent_ship": 0.15,

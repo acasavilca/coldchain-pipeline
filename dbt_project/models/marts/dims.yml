@@ -47,12 +47,16 @@ models:
           - not_null
 
   - name: dim_geographic_details
-    description: "Facility location metadata (region, country, coordinates, IANA timezone); seed passthrough plus dbt_updated_at."
+    description: "Facility location metadata (region, country, coordinates, elevation, IANA timezone); seed passthrough plus dbt_updated_at."
     columns:
       - name: location_id
         description: "Facility id."
         data_tests:
           - unique
+          - not_null
+      - name: elevation_m
+        description: "Site elevation above sea level in metres (Open-Meteo elevation API, fetched once and stored in the location config)."
+        data_tests:
           - not_null
       - name: iana_timezone
         description: "IANA timezone used for local datetimes."

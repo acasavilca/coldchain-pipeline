@@ -11,20 +11,17 @@
 
 {% if is_incremental() and execute %}
     {% set watermark = ingest_watermark(this, 'defrost_end_ts', hours=6) %}
+    {% set big_min_ts = '2100-01-01 00:00:00+00:00' if var('min_ts_override', none) else first_changed_partition_day(this, [ref('int_room_temperature_compliance_readings')]) %}
     {% set raw_lower_bound_sql %}
-        select cast(timestamp(date(min(ts))) as string) as raw_min_ts
+        select cast(least(timestamp('{{ big_min_ts }}'), coalesce(timestamp(date(min(ts))), timestamp('2100-01-01'))) as string) as raw_min_ts
         from (
-            select event_timestamp as ts
-            from {{ ref('int_room_temperature_compliance_readings') }}
-            where ingested_at >= timestamp('{{ watermark }}')
-
-            union all
-
             select phase_start_ts as ts
             from {{ ref('int_defrost_events_enriched') }}
             where ingested_at >= timestamp('{{ watermark }}')
         )
     {% endset %}
+    {# backfill batches override the lower bound: skip the whole-table scan, its result is replaced below #}
+    {% if var('min_ts_override', none) %}{% set raw_lower_bound_sql = "select cast(null as string) as raw_min_ts" %}{% endif %}
     {% set b = run_query(raw_lower_bound_sql) %}
     {% set raw_min_ts = b.columns[0].values()[0] %}
     {% if raw_min_ts is none %}
@@ -55,7 +52,11 @@ with temperature_compliance_readings_slice as (
         ingested_at
     from {{ ref('int_room_temperature_compliance_readings') }}
     {% if is_incremental() %}
-        where event_timestamp >= timestamp('{{ min_ts }}')
+        where
+            event_timestamp >= timestamp('{{ min_ts }}')
+            {% if var('batch_end', none) %}
+                and event_timestamp < timestamp('{{ var("batch_end") }}')
+            {% endif %}
     {% endif %}
 ),
 
@@ -72,6 +73,9 @@ defrost_end_events_slice as (
         and defrost_cycle_id > 0
         {% if is_incremental() %}
             and phase_start_ts >= timestamp('{{ min_ts }}')
+        {% endif %}
+        {% if var('batch_end', none) %}
+            and phase_start_ts < timestamp('{{ var("batch_end") }}')
         {% endif %}
 ),
 

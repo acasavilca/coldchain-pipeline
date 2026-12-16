@@ -20,7 +20,9 @@ with location_details as (
 crop_variety as (
     select
         fruit_type_code,
-        fruit_name
+        fruit_name,
+        chilling_injury_threshold_c as chilling,
+        freezing_injury_threshold_c as freezing
     from {{ ref('dim_crop_variety') }}
 ),
 
@@ -57,8 +59,10 @@ ledger_batch as (
         max(dispatch_ts) as last_dispatch_ts,
         coalesce(sum(box_count_moved), 0) as dispatched_box_count,
         any_value(cumulative_dispatched_net_mass_est_kg) as dispatched_net_fruit_mass_est_kg,
-        coalesce(logical_or(is_batch_fully_closed_out_now), false) as close_out_batch,
-        any_value(batch_total_net_mass_loss_est_kg) as batch_total_net_mass_loss_est_kg
+        coalesce(logical_or(is_batch_fully_closed_out_now), false) as is_batch_closed_out,
+        any_value(batch_total_net_mass_loss_est_kg) as batch_total_net_mass_loss_est_kg,
+        coalesce(logical_or(is_spoilage_dump), false) as has_spoilage_dump,
+        coalesce(sum(spoiled_net_fruit_mass_est_kg), 0.0) as spoiled_net_fruit_mass_est_kg
     from {{ ref('int_pallet_history_enriched') }}
     group by 1, 2
 )
@@ -93,8 +97,11 @@ select
     b.last_dispatch_ts,
     b.dispatched_box_count,
     b.dispatched_net_fruit_mass_est_kg,
-    b.close_out_batch,
+    b.is_batch_closed_out,
     b.batch_total_net_mass_loss_est_kg,
+    b.has_spoilage_dump,
+    b.spoiled_net_fruit_mass_est_kg,
+    safe_divide(b.spoiled_net_fruit_mass_est_kg, b.arrival_net_fruit_mass_est_kg) * 100.0 as spoiled_pct_of_arrival,
 
     -- Pulp temperature conditions (sensor state as of the latest observed day)
     s.state_day as last_state_day,
@@ -112,6 +119,8 @@ select
     s.above_heat_msec,
     s.below_chill_msec,
     s.below_freeze_msec,
+    crop.chilling is not null as chill_threshold_applicable,
+    crop.freezing is not null as freeze_threshold_applicable,
     s.unknown_msec,
     safe_divide(s.unknown_msec, s.in_band_msec + s.out_band_msec + s.unknown_msec) * 100.0 as unknown_time_pct,
     if(

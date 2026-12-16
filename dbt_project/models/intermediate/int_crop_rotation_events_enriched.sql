@@ -1,4 +1,12 @@
-{{ config(materialized='table') }}
+{{ config(
+    materialized='table',
+    partition_by={
+      "field": "event_timestamp",
+      "data_type": "timestamp",
+      "granularity": "day"
+    },
+    cluster_by=["location_id"]
+) }}
 
 with crop_rotation_events as (
     select * from {{ ref('stg_crop_rotation_events') }}

@@ -10,21 +10,13 @@
 ) }}
 
 {% if is_incremental() and execute %}
-    {% set watermark = ingest_watermark(this, 'event_timestamp', hours=6) %}
+    {# {% set watermark = ingest_watermark(this, 'event_timestamp', hours=6) %} #}
     {% set checkpoint_table = ensure_checkpoint_table(this) %}
 
-    {% set lower_bound_sql %}
-        select cast(timestamp(date(min(event_timestamp))) as string) as min_ts
-        from {{ ref('int_temperature_telemetry_labeled') }}
-        where ingested_at >= timestamp('{{ watermark }}')
-    {% endset %}
-    {% set b = run_query(lower_bound_sql) %}
-    {% set min_ts = b.columns[0].values()[0] %}
-    {% if min_ts is none %}
-        {% set min_ts = '2100-01-01 00:00:00+00:00' %}
-    {% endif %}
     {% if var('min_ts_override', none) %}
         {% set min_ts = var('min_ts_override') %}
+    {% else %}
+        {% set min_ts = first_changed_partition_day(this, [ref('int_temperature_telemetry_labeled')]) %}
     {% endif %}
 {% endif %}
 
@@ -47,7 +39,11 @@ with source_slice as (
         low_p_trip_episode_anomalous
     from {{ ref('int_temperature_telemetry_labeled') }}
     {% if is_incremental() %}
-        where event_timestamp >= timestamp('{{ min_ts }}')
+        where
+            event_timestamp >= timestamp('{{ min_ts }}')
+            {% if var('batch_end', none) %}
+                and event_timestamp < timestamp('{{ var("batch_end") }}')
+            {% endif %}
     {% endif %}
 ),
 
@@ -160,8 +156,7 @@ joined as (
         cs.refrigeration_target_t_setpoint_c as sp,
         eq.compressor_deadband_differential_c as deadband,
         eq.temp_enter_margin_c as enter_margin,
-        eq.temp_exit_margin_c as exit_margin,
-        t.downtime_phase_name in ('shutdown', 'ramp_up') as is_downtime
+        eq.temp_exit_margin_c as exit_margin
     from telemetry_unioned as t
     left join crop_setpoints as cs on t.active_fruit_type_code = cs.fruit_type_code
     left join equipment_design_params as eq on t.location_id = eq.location_id
@@ -171,7 +166,7 @@ decisive as (
     select
         *,
         case
-            when is_downtime or t_room_c is null then null -- handled as 'unknown'
+            when t_room_c is null then null -- handled as 'unknown'
             when
                 t_room_c > sp + deadband + enter_margin
                 or t_room_c < sp - enter_margin then 'out_of_spec'
@@ -199,7 +194,6 @@ select
     low_p_trip_episode_anomalous,
     sp as refrigeration_target_t_setpoint_c,
     case
-        when is_downtime then 'downtime'
         when t_room_c is null then 'unknown'
         else last_value(coalesce(decisive_status, seed_decisive_status) ignore nulls) over w
     end as temperature_compliance_status,

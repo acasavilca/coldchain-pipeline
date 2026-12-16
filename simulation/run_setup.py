@@ -212,6 +212,10 @@ def retrieve_satellite_data(
     if df.drop(columns=["soil_temperature_54cm"]).isna().any().any():
         raise ValueError("Function failed: Retrieved weather data contains NaN values. Simulation is seeded on weather data, therefore there can't be NaN values.")
     
+    expected = int((end_hour_epoch_ms - start_hour_epoch_ms) // MS_PER_HOUR) + 1
+    if len(df) < expected - 1:
+        raise ValueError(f"Weather retrieval returned {len(df)} rows, expected about {expected}.")
+
     # Rename columns for unit clarity
     df = df.rename( # type: ignore[reportCallIssue]
         columns={
@@ -427,15 +431,27 @@ def join_downtimes(facility_cfg: Union[Dict[str, Any], str, Path] = "configs/fac
         [_to_epoch_ms(t, tz) for t in input_schedule.get("refrigerant_rotation_dates", [])], dtype=np.int64
     )
 
+    heater_failure_rows = [
+        [_to_epoch_ms(w["start"], tz), _to_epoch_ms(w["end"], tz)]
+        for w in input_schedule.get("heater_failure_windows", [])
+    ]
+    for start_ms, end_ms in heater_failure_rows:
+        if end_ms <= start_ms:
+            raise ValueError(f"join_downtimes: heater_failure_windows entry ends before it starts ({start_ms} -> {end_ms}).")
+    input_heater_failure_timestamps_ms_matrix = (
+        np.array(heater_failure_rows, dtype=np.int64) if heater_failure_rows
+        else np.empty((0, 2), dtype=np.int64)
+    )
+
     if state_file_path is not None:
         state_path = Path(state_file_path)
 
         if state_path.exists():
             with np.load(state_path) as state:
-                input_downtime_timestamps_ms_matrix = np.vstack((
+                input_downtime_timestamps_ms_matrix = np.unique(np.vstack((
                     input_downtime_timestamps_ms_matrix,
                     state["downtime_timestamps_ms_vector"].reshape(-1, 2),
-                ))
+                )), axis=0)
                 input_crop_rotation_timestamps_ms_vector = np.concatenate((
                     input_crop_rotation_timestamps_ms_vector,
                     state["valid_crop_rotation_timestamps_ms_vector"],
@@ -449,6 +465,7 @@ def join_downtimes(facility_cfg: Union[Dict[str, Any], str, Path] = "configs/fac
         input_downtime_timestamps_ms_matrix             = input_downtime_timestamps_ms_matrix,
         input_crop_rotation_timestamps_ms_vector        = input_crop_rotation_timestamps_ms_vector,
         input_refrigerant_rotation_timestamps_ms_vector = input_refrigerant_rotation_timestamps_ms_vector,
+        input_heater_failure_timestamps_ms_matrix       = input_heater_failure_timestamps_ms_matrix,
     )
 
 
@@ -766,6 +783,37 @@ def process_schedules(
         valid_crop_rotation_timestamps_ms_vector,
         valid_refrigerant_rotation_timestamps_ms_vector,
     )
+
+@njit
+def process_heater_failure_schedule(
+    input_heater_failure_timestamps_ms_matrix,
+    room_state_int64_vector,
+    sim_start_ms,
+    sim_end_ms,
+    dt_engine_ms,
+    sentinel=MIN_EPOCH_TIMESTAMP_MS,
+):
+    # Same cleaning as the downtime windows. The heater starts the chunk failed only if the chunk begins inside a
+    # window; the engine then toggles it at the window boundaries (update_defrost_heater_failure_schedule).
+    if input_heater_failure_timestamps_ms_matrix.shape[0] == 0:
+        heater_failure_timestamps_ms_vector = np.empty(0, dtype=np.int64)
+    else:
+        heater_failure_timestamps_ms_vector, _ = clean_schedule_timestamps(
+            input_heater_failure_timestamps_ms_matrix,
+            sim_start_ms,
+            sim_end_ms,
+            dt_engine_ms,
+            0,
+            sentinel,
+        )
+
+    heater_healthy = 1
+    for i in range(0, len(heater_failure_timestamps_ms_vector), 2):
+        if heater_failure_timestamps_ms_vector[i] <= sim_start_ms < heater_failure_timestamps_ms_vector[i + 1]:
+            heater_healthy = 0
+    room_state_int64_vector[IDX_ROOM_STATE_DEFROST_HEATER_HEALTHY] = heater_healthy
+
+    return heater_failure_timestamps_ms_vector
 
 # --- Raw daily parquet export, for the weather-ingestion side of the ---
 # --- historical backfill pipeline (chunked retrieval, run separately ---

@@ -5,7 +5,7 @@ select
     f.fruit_type_code,
     f.fruit_name,
     f.reading_count
-from {{ ref('fct_room_conditions_hourly') }} as h
+from {{ ref('agg_room_conditions_hourly') }} as h
 cross join unnest(h.fruits_active) as f
 left join {{ ref('dim_crop_variety') }} as dim
     on f.fruit_type_code = dim.fruit_type_code

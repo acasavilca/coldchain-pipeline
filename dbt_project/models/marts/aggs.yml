@@ -1,0 +1,148 @@
+version: 2
+
+models:
+  - name: agg_compressor_performance_hourly
+    description: "Hourly aggregate of steady-state compressor performance per location, built from fct_compressor_performance_minutely (one row per location-minute, sums and counts). One row per (location_id, reading_hour_utc); hours with no steady-state rows are absent. cop is the ratio of summed cooling to summed power, not the mean of per-row COP."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [location_id, reading_hour_utc]
+    columns:
+      - name: location_id
+        description: "Facility identifier; foreign key to dim_geographic_details."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_geographic_details')
+                field: location_id
+      - name: reading_hour_utc
+        description: "Start of the UTC hour the row aggregates."
+        data_tests:
+          - not_null
+      - name: compressor_power_w
+        description: "Mean compressor electrical power over the hour's steady-state rows, in watts."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+      - name: cop
+        description: "Coefficient of performance: sum of estimated cooling power divided by sum of compressor power over the hour's steady-state rows."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+      - name: cop_carnot
+        description: "Ideal (Carnot) COP at the same temperatures: sum of ideal cooling (compressor power times T_evap_K / (T_cond_K - T_evap_K), computed per 100 ms row) divided by sum of compressor power. Same ratio-of-sums form as cop."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+      - name: second_law_efficiency
+        description: "cop / cop_carnot, equal to the sum of cooling over the sum of ideal cooling: the fraction of the Carnot-ideal cooling the compressor delivers for the same work. Must not exceed 1."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 1
+
+  - name: agg_batch_conditions_hourly
+    description: "Hourly aggregate of per-batch pulp temperature and mass joined to the room conditions at the same instants (temperature, RH, CO2, O2, return and supply air), built from int_batch_sensors_with_room_conditions. One row per (location_id, batch_id, reading_hour_utc); hours with no batch reading are absent. Feeds the per-batch temperature trace and the cooling-curve overlay on the fruit page."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [location_id, batch_id, reading_hour_utc]
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "min_pulp_temp_c <= avg_pulp_temp_c + 0.000001 and avg_pulp_temp_c <= max_pulp_temp_c + 0.000001"
+    columns:
+      - name: batch_hour_hk
+        description: "Surrogate hash key of (location_id, batch_id, reading_hour_utc)."
+        data_tests:
+          - unique
+          - not_null
+      - name: location_id
+        description: "Facility identifier; foreign key to dim_geographic_details."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_geographic_details')
+                field: location_id
+      - name: batch_id
+        description: "Per-location batch counter; unique only together with location_id."
+        data_tests:
+          - not_null
+      - name: fruit_type_code
+        description: "Fruit type of the batch; foreign key to dim_crop_variety."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_crop_variety')
+                field: fruit_type_code
+      - name: reading_hour_utc
+        description: "Start of the UTC hour the row aggregates."
+        data_tests:
+          - not_null
+      - name: arrival_ts
+        description: "Timestamp at which the batch arrived."
+        data_tests:
+          - not_null
+      - name: hours_since_arrival
+        description: "Hours from the batch's arrival to the hour's first reading (clamped at 0). The x axis of the cooling-curve overlay."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+      - name: setpoint_c
+        description: "Crop refrigeration setpoint in degrees C, from dim_crop_variety."
+        data_tests:
+          - not_null
+      - name: n_readings
+        description: "Number of batch-sensor readings in the hour."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 1
+      - name: n_pulp_real_readings
+        description: "Readings in the hour whose pulp temperature is a real measurement and not a gap fill."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+      - name: avg_pulp_temp_c
+        description: "Mean pulp temperature over the hour's readings, in degrees C."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: -5
+                max_value: 40
+      - name: avg_pulp_minus_setpoint_c
+        description: "avg_pulp_temp_c minus the crop setpoint: how far above (positive) or below the target the pulp is, comparable across crops with different setpoints."
+      - name: avg_mass_kg
+        description: "Mean recorded batch mass over the hour, in kg."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+      - name: avg_room_rh_frac
+        description: "Mean room relative humidity over the hour as a fraction (0-1)."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 1
+      - name: avg_o2_pct
+        description: "Mean room oxygen over the hour, in percent."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 100
+      - name: avg_co2_ppm
+        description: "Mean room carbon dioxide over the hour, in ppm."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0

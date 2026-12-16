@@ -56,6 +56,7 @@ def run_simulator(
     downtime_timestamps_ms_vector,
     valid_crop_rotation_timestamps_ms_vector,
     valid_refrigerant_rotation_timestamps_ms_vector,
+    heater_failure_timestamps_ms_vector,
 
    # Simulation exclusive ending epoch
     sim_end_epoch_ms,
@@ -198,6 +199,12 @@ def run_simulator(
             downtime_sequence_event_ledger,
 
             dt_engine_ms,
+        )
+
+        update_defrost_heater_failure_schedule(
+            room_state_int64_vector,
+            room_ephemeral_int64_vector,
+            heater_failure_timestamps_ms_vector,
         )
 
         event_planner(

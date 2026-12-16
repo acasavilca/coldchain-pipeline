@@ -1,0 +1,7 @@
+type: bigquery
+project: fruit-packing-plant-simulator
+adc: true
+datasets:
+  - coldchain_dev
+# dataset: analytics
+# location: US
