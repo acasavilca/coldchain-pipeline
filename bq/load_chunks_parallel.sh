@@ -6,6 +6,7 @@
 #         JOBS=8 bash bq/load_chunks_parallel.sh simulation/runs/location_1 0 29
 #         DRY_RUN=1 bash bq/load_chunks_parallel.sh simulation/runs/location_1 0 29   # list the jobs only
 # Run from the repository root. Needs `bq` authenticated for the target project.
+#         REPLACE=1 bash bq/load_chunks_parallel.sh simulation/runs/location_1 0 29   # delete-then-load
 # Weather is not handled here: use `bash bq/load_chunks.sh --weather LOCATION_ID`.
 #
 # Env: PROJECT (default fruit-packing-plant-simulator), DATASET (default coldchain_raw, the dataset
@@ -19,6 +20,12 @@
 # made without job ids). If you drop and recreate a table, its old job ids still say DONE: use a new
 # DATASET, or set FORCE=1 to ignore the history and load everything again (appends, so duplicates the rows
 # of tables that still hold them).
+#
+# REPLACE=1 (delete-then-load): for every (chunk, table) it first deletes the rows of THIS location whose
+# event_timestamp lies in the chunk's [start_utc, end_utc) window (from the manifest), then appends the
+# parquet. Other locations' rows in the same day partition are untouched. Job history is ignored in this mode,
+# so rerunning the same command after any failure (or after regenerating a chunk) always ends with exactly
+# the chunk's rows in the table. Use it for the daily automation and for reloading a regenerated chunk.
 set -euo pipefail
 export PYTHONWARNINGS=ignore
 
@@ -26,6 +33,7 @@ PROJECT="${PROJECT:-fruit-packing-plant-simulator}"
 DATASET="${DATASET:-coldchain_raw}"
 JOBS="${JOBS:-6}"
 FORCE="${FORCE:-0}"
+REPLACE="${REPLACE:-0}"
 DRY_RUN="${DRY_RUN:-0}"
 
 TABLES=(
@@ -47,7 +55,7 @@ RESULTS="$(mktemp)"
 trap 'rm -f "$TASKS" "$RESULTS"' EXIT
 
 # Verify first, load second: nothing is loaded if any requested chunk fails its manifest check.
-# Writes one tab-separated line per (chunk, table): file, table, job id, label.
+# Writes one tab-separated line per (chunk, table): file, table, job id, label, location, start_utc, end_utc.
 python3 - "$RUN_DIR" "$FIRST" "$LAST" "$SCHEMAS_DIR" "$DATASET" "$TASKS" "${TABLES[*]}" <<'PY'
 import hashlib, json, sys
 from pathlib import Path
@@ -82,12 +90,12 @@ for i in range(first, last + 1):
     for name in tables:
         f = d / f"{name}.parquet"
         job = f"ld_{dataset}_loc{loc}_c{i:04d}_{name}_{m['sha256'][name][:12]}"
-        lines.append(f"{f}\t{name}\t{job}\tloc{loc}/chunk_{i:04d}/{name}")
+        lines.append(f"{f}\t{name}\t{job}\tloc{loc}/chunk_{i:04d}/{name}\t{loc}\t{m['start_utc']}\t{m['end_utc']}")
 tasks_file.write_text("\n".join(lines) + "\n")
 print(f"manifests ok for chunks {first}..{last} of location {loc}: {len(lines)} load jobs", file=sys.stderr)
 PY
 
-echo "target: $PROJECT:$DATASET, up to $JOBS parallel loads"
+echo "target: $PROJECT:$DATASET, up to $JOBS parallel loads, mode: $([[ "$REPLACE" == "1" ]] && echo delete-then-load || echo append-if-new)"
 if [[ "$DRY_RUN" == "1" ]]; then
   cut -f4 "$TASKS"
   exit 0
@@ -97,7 +105,7 @@ fi
 LOCATION="$(bq --project_id="$PROJECT" show --format=prettyjson "$PROJECT:$DATASET" |
   python3 -c 'import sys, json; print(json.load(sys.stdin)["location"])')"
 [[ -n "$LOCATION" ]] || { echo "could not read the location of $PROJECT:$DATASET" >&2; exit 1; }
-export PROJECT DATASET LOCATION RESULTS FORCE
+export PROJECT DATASET LOCATION RESULTS FORCE REPLACE
 
 # state of a job id: NONE | RUNNING | DONE | FAILED
 job_state() {
@@ -112,9 +120,18 @@ except Exception:
 }
 
 load_one() {
-  local file="$1" table="$2" base="$3" label="$4" job state k
+  local file="$1" table="$2" base="$3" label="$4" loc="$5" t0="$6" t1="$7" job state k
   job="$base"
-  if [[ "$FORCE" == "1" ]]; then
+  if [[ "$REPLACE" == "1" ]]; then
+    job="${base}_p$(date +%s)"
+    if ! bq --project_id="$PROJECT" --location="$LOCATION" query --nouse_legacy_sql --quiet \
+          "DELETE FROM \`$PROJECT.$DATASET.$table\` WHERE location_id = $loc AND event_timestamp >= TIMESTAMP('$t0') AND event_timestamp < TIMESTAMP('$t1')" \
+          >/dev/null 2>"$RESULTS.$$.err"; then
+      echo "FAIL $label (delete): $(tail -n 2 "$RESULTS.$$.err" | tr '\n' ' ')" | tee -a "$RESULTS" >&2
+      rm -f "$RESULTS.$$.err"
+      return 1
+    fi
+  elif [[ "$FORCE" == "1" ]]; then
     job="${base}_f$(date +%s)"
   else
     for k in $(seq 0 20); do
@@ -140,9 +157,9 @@ load_one() {
 }
 
 fail=0
-while IFS=$'\t' read -r file table job label; do
+while IFS=$'\t' read -r file table job label loc t0 t1; do
   while (( $(jobs -rp | wc -l) >= JOBS )); do wait -n || fail=1; done
-  load_one "$file" "$table" "$job" "$label" &
+  load_one "$file" "$table" "$job" "$label" "$loc" "$t0" "$t1" &
 done < "$TASKS"
 for p in $(jobs -rp); do wait "$p" || fail=1; done
 
