@@ -2,20 +2,77 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/img/header-dark.svg">
     <img src="docs/img/header-light.svg" alt="coldchain-pipeline: a physics-based cold-storage simulator feeding an incremental BigQuery and dbt telemetry warehouse." width="100%">
+  </picture>
 </p>
 
-A high-volume synthetic cold-storage telemetry platform: a Numba-accelerated physics simulator with time-varying stochastic operations generates daily Parquet batches of 100 ms SCADA sensor readings (with realistic noise and dropout) alongside event ledgers for a fruit-packing facility's cold rooms, feeding a BigQuery and dbt warehouse with partition-aligned incremental models that turn them into analytics-ready marts.
+A high-volume synthetic cold-storage telemetry platform:
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/hero-power-dark.png">
-  <img src="docs/img/hero-power-light.png" alt="Three days of outside temperature, compressor efficiency and electricity use, and COP against outside temperature for May 2025" width="100%">
-</picture>
+- A Numba-accelerated fruit cold-storage simulator generates raw telemetry and event data that land in a GCS lake and a BigQuery warehouse, where a layered dbt project (staging → intermediate → marts) processes them incrementally into analytics-ready marts and an Evidence dashboard (ELT).
+- The simulator aims to replicate a realistic and imperfect facility: arrivals and dispatches by hour and weekday; human errors from per-employee carelessness scaled by a calendar time-dependent fatigue function; gamma-distributed travel legs.
+- Plant-historian-style output: noisy sensor telemetry with three loss mechanisms (per-hour dropout, single-channel outages, and facility-wide outages), plus event ledgers and WMS records.
 
-*Hot afternoons cost efficiency: COP falls from about 4.0 to 2.8 and compressor power rises by about 2.5 kW. Every line comes from dbt models in BigQuery (`stg_weather`, `fct_compressor_performance`). The data is synthetic.*
+**[→ Live dashboard](https://evidence-dashboard-691383782339.us-central1.run.app)**: every figure on it reads from the dbt marts in BigQuery. The data is synthetic.
 
-**Scale:** two locations over 30 days produce about 251 million raw rows (250.9M of them telemetry, 16 GB). The dbt layer pivots them into one row per location per 100 ms, which is 51.84M rows (864,000 per location per day) at each telemetry stage, and 16.8M steady-state readings in `fct_compressor_performance`. Keeping that fast and correct in BigQuery took day-partitioned incremental models, checkpoint tables that carry state across days, and forward fills split by day to stay within BigQuery's sort limits.
+- Four sites in Peru with different climates (Chincha, Ica, Chao and Majes, in Arequipa) with the same hardware were run from 2024-01-01 to 2026-11-27 with 100 ms timestep and in daily chunks, yielding 17.76 billion raw telemetry rows (~1 TiB) + event ledgers, which were uploaded into `coldchain_raw.telemetry` as partitioned and clustered tables, occupying 1,064 GiB logical. The main derived telemetry finest-grain model yields a 10 Hz table with exactly 864,000 rows per site-day. 341 dbt tests on 70+ dbt models passed.
+- Data is processed via day-partitioned incremental models with dbt, checkpoint tables carry state across days, and forward fills are split by day to stay within BigQuery's sort limits.
 
-<!-- business section goes here -->
+## Why this exists
+
+I don't have access to a real plant's telemetry, and no public dataset has a cold store's sensors at this resolution together with what actually happened inside it. So I built a simulator that produces both: realistic, imperfect sensor data, plus the event ledgers that act as ground truth for checking the warehouse.
+
+### The operator's questions
+
+The marts and the dashboard answer the questions a cold-storage operator, or the refrigeration firm that installed the equipment, actually asks:
+
+- Can the equipment keep each room within its temperature specification? When not, why? Excursions are classified by cause, in this order: downtime > low-pressure trip > defrost > door. The first matching cause wins, so an excursion during a shutdown is not booked as a door excursion.
+- How hard and how efficiently does each compressor work as the weather changes, at a given setpoint, and how do climate and altitude change that across sites?
+- Was each fruit type held at its recommended temperature range, without chilling-injury exposure? What happened to each fruit batch while it was in storage?
+
+### The data problem
+
+- 10 Hz telemetry from several sites is billions of rows.
+- Telemetry has gaps and late data, and several metrics (forward fills, compliance hysteresis, excursion phases) need state carried across days.
+- Keeping it cheap means rebuilding only the days that changed, found from partition metadata, instead of scanning whole tables.
+
+### Examples
+
+- **Double whammy** (less cooling and more work per kg of refrigerant): comparing two hours with about equal evaporating pressures (mild hour: Majes (Arequipa) on 18 Nov 2026 at 18:00 UTC; hot hour: Ica on 26 Nov 2026 at 18:00 UTC), the hotter weather (ambient 25.1 °C vs. 35.3 °C; condensing 36.7 °C vs. 46.1 °C) reduces cooling per kg of refrigerant by 13% and increases compressor work per kg by 23%, lowering COP from 2.81 to 1.98.
+
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/img/double-whammy-dark.png">
+    <img src="docs/img/double-whammy-light.png" alt="Same compressor on a mild and a hot hour: cooling per kg of refrigerant falls and compressor work per kg rises" width="75%">
+  </picture>
+
+  *Hourly means of steady-state operation, same compressor model and refrigerant, evaporating pressures within 0.1 bar. Static figure generated by `docs/plot_double_whammy.py`.*
+
+- **Weather drives efficiency, airflow drives temperature control:**
+    - **Example A** (2026-05-25 to 2026-07-19, southern winter): Arequipa (1,451 masl) has about the same ambient temperature as Ica (408 masl) and Chincha (100 masl), but its thinner air moves about 10% less air mass through both coils. Its air-cooled condenser runs about 1 K hotter, so its COP is 4% lower than Ica's and Chincha's (3.63 vs 3.79), and the lower evaporator airflow worsens temperature control: less time in spec.
+
+    - **Example B** (2026-01-18 to 2026-02-01, summer): Arequipa again moves the least air, but its 6 to 8 °C cooler ambient temperature more than makes up for the thinner air: it has the best COP (3.43 vs 2.77–3.19) and the most time in spec.
+
+<table>
+  <tr>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/example-a-dark.png"><img src="docs/img/example-a-light.png" alt="Example A: COP vs ambient temperature and time in spec vs evaporator air mass flow, winter 2026"></picture></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/example-b-dark.png"><img src="docs/img/example-b-light.png" alt="Example B: COP vs ambient temperature and time in spec vs evaporator air mass flow, summer 2026"></picture></td>
+  </tr>
+  <tr>
+    <td align="center"><em>Example A (winter)</em></td>
+    <td align="center"><em>Example B (summer)</em></td>
+  </tr>
+</table>
+
+*Snapshots of the dashboard's Refrigeration Performance page with the "Example A" and "Example B" date ranges selected; the live versions are on the dashboard.*
+
+
+### What it costs to run
+
+| Item (all four sites) | USD/month |
+|---|---|
+| BigQuery storage | ~7.90 |
+| GCS lake | ~2.07 |
+| Daily dbt runs (estimate) | 3–4.50 |
+| Cloud Run dashboard (scales to zero) | ~0 |
+| **Total** | **~13–15** |
 
 ## About the data
 
@@ -24,19 +81,18 @@ The data is synthetic, but the simulator is not a closed refrigeration loop. Bes
 models a facility that is operated by people and instrumented imperfectly:
 
 - **Stochastic operations**: truck arrivals and dispatches that vary by hour and weekday, doors left
-  open, scheduled downtime, and crop and refrigerant changeovers.
+  open, scheduled downtime and crop changeovers.
 - **Human behavior**: drivers and employees whose fatigue (time of day, weekday, end of month) and
   carelessness change their probability of making an error.
 - **Imperfect instrumentation**: sensor noise, per-sensor sampling intervals, background dropout,
   per-channel outages and facility-wide outages on the sensor tables.
-- **Real weather**: outdoor conditions are real historical data for the configured site
+- **Real weather**: outdoor conditions are real historical data for each site
   ([Open-Meteo](https://open-meteo.com/)), and the indoor climate responds to them through the
   envelope and the doors.
 
-Because the simulator knows what actually happened, its event ledgers can serve as ground truth for
-checking the marts, which real plant data does not allow (planned, see the roadmap). The simulator
-has not been validated against a real installation; see `simulation/README.md` for assumptions and
-limits.
+Because the simulator knows what actually happened, its event ledgers serve as ground truth: the
+reconciliation tests recount mart events from them. The simulator has not been validated against a
+real installation; see `simulation/README.md` for assumptions and limits.
 
 ## Architecture
 
@@ -44,71 +100,63 @@ Green boxes are built and running; dashed grey boxes are planned (see the roadma
 
 ```mermaid
 flowchart LR
-  KES["Kestra OSS on a small VM<br/>schedule, catch-up, alerts"]
+  KES["Kestra OSS<br/>schedule, catch-up, alerts"]
 
-  subgraph J1["Job 1: simulate"]
+  subgraph J1["Simulate"]
     direction TB
     WX["Open-Meteo weather<br/>(per-location cache)"]
-    SIM["Numba simulator<br/>daily mode, multi-location"]
+    SIM["Numba simulator<br/>daily mode, 4 locations"]
     STATE[("State<br/>state.npz + rng_state.json")]
     WX --> SIM
     STATE <--> SIM
   end
 
-  subgraph J2["Job 2: load and gate"]
+  subgraph J2["Load"]
     direction TB
     PQ["Raw parquet + run manifest"]
-    LOAD["Loader<br/>manifest + column checks"]
+    LAKE[("GCS lake<br/>Parquet")]
     RAW[("BigQuery<br/>coldchain_raw")]
     GATE{{"Raw-layer gate<br/>counts, coverage, weather"}}
-    PQ --> LOAD --> RAW --> GATE
+    PQ --> LAKE --> RAW --> GATE
   end
 
-  subgraph J3["Job 3: transform"]
+  subgraph J3["Transform"]
     direction TB
     DBT["dbt-fusion<br/>staging, intermediate, marts"]
-    PROD[("BigQuery<br/>coldchain_prod")]
-    DBT --> PROD
+    DEV[("BigQuery<br/>coldchain_dev")]
+    DBT --> DEV
   end
 
-  DASH["Evidence.dev dashboard"]
+  DASH["Evidence dashboard<br/>Docker on Cloud Run"]
 
   KES -.-> J1
   KES -.-> J2
   KES -.-> J3
   J1 --> J2
-  J2 --> J3
-  PROD --> DASH
+  RAW --> J3
+  DEV --> DASH
 
   subgraph SUP["Supporting (planned)"]
     direction TB
-    GCS[("GCS, versioned<br/>raw, weather, state")]
+    VER[("Versioned state<br/>in GCS")]
     WD["Freshness watchdog<br/>+ budget alert"]
-    CI["GitHub Actions + Terraform<br/>image build, tests, plan/apply"]
+    CI["GitHub Actions + Terraform"]
   end
-
-  subgraph V2["v2 streaming track (separate)"]
-    direction TB
-    KAF["Kafka"]
-    SPK["Spark Structured Streaming<br/>Delta tables"]
-    KAF -.-> SPK
-  end
-  SIM -.-> KAF
-  SPK -.->|"reconcile with marts"| PROD
 
   classDef built fill:#e6f4ea,stroke:#2e7d32,color:#111;
   classDef planned fill:#f5f5f5,stroke:#888,stroke-dasharray: 5 5,color:#111;
-  class WX,SIM,STATE,PQ,LOAD,RAW,DBT,PROD built;
-  class GATE,DASH,GCS,KES,WD,CI,KAF,SPK planned;
+  class WX,SIM,STATE,PQ,LAKE,RAW,DBT,DEV,DASH built;
+  class GATE,KES,VER,WD,CI planned;
 ```
 
 ## What is in the repo
 
 | Path | Contents |
 |---|---|
-| `simulation/` | Numba-JIT Python simulator: room thermal balance, refrigeration cycle (R404A/R134a polynomial fits), evaporator frost and electric defrost, humidity/CO2/O2, door and logistics events, sensor and telemetry-loss layers. Writes raw parquet tables. |
-| `bq/` | Shell helpers and table schemas for creating the raw BigQuery tables and loading the simulator's parquet chunks. |
-| `dbt_project/` | dbt project (BigQuery): `staging` views, `intermediate` models, `marts` (dimensions and facts), seeds generated from the simulator configs, and tests. |
+| `simulation/` | Numba-JIT Python simulator: room thermal balance, refrigeration cycle (R404A/R134a polynomial fits), evaporator frost and electric defrost, humidity/CO2/O2, door and logistics events, sensor and telemetry-loss layers. Writes raw Parquet tables and a run manifest per chunk. |
+| `bq/` | Raw table schemas and creation; loading through the GCS lake (`load_via_gcs.sh`); batched backfill and marts loops (`run_backfill_chain.sh`, `run_marts_chain.sh`); retention (`trim_retention.sh`); cost report from `INFORMATION_SCHEMA.JOBS` (`cost_report.sh`). |
+| `dbt_project/` | dbt project (BigQuery): `staging` views, incremental `intermediate` models, `checkpoints` (`ck_*`), `marts` (dimensions, facts, hourly aggregates, reports), seeds generated from the simulator configs, and tests. |
+| `dashboard/` | Evidence pages (plant overview, temperature compliance, refrigeration performance, fruit batches), SQL queries, Dockerfile and Cloud Run deploy script. |
 
 ## Raw tables produced by the simulator
 
@@ -116,35 +164,21 @@ flowchart LR
 `compressor_events`, `humidifier_events`, `door_events`, `crop_rotation_events`,
 `refrigerant_rotation_events`, `downtime_sequence_events`, `lp_trip_events`,
 `defrost_events`, `inbound_orders`, `outbound_orders`, `inbound_pallet_history`,
-`outbound_pallet_history`. Weather comes from satellite/reanalysis data.
+`outbound_pallet_history`. Weather comes from Open-Meteo historical data.
 
 ## dbt design notes
 
-- Large intermediate models are incremental with `insert_overwrite`, partitioned by day. Each run
-  recomputes whole days touched by new rows (day-aligned bounds), so window functions stay correct.
-- Window state that crosses a day boundary (for example the last decisive compliance status) is
-  carried in a seed row read from the model's own previous output.
-- **"Seed" has two meanings here.** dbt seeds are CSV files loaded with `dbt seed` (`dbt_project/seeds`).
-  A "seed row" in the incremental models is unrelated: it is the last row of the model's own previous
-  output, read back so that window functions continue across a day boundary.
-- Two models run window functions over the full telemetry history and needed their own design.
-  `int_temperature_excursion_events_enriched` splits each compliance status into contiguous phases
-  (`phase_seq`) and carries the last phase, the excursion counter and the last known status across
-  days in a seed row. `int_door_recovery_events` needs no seed: its slice starts at the day of the
-  last door close before the new data, so a recovery that is still open is rebuilt from complete
-  data. Both were checked by starting an incremental run from chosen days and comparing it with a
-  full refresh: no row differs from the full refresh and there are no duplicate keys.
-- The remaining models read event ledgers, staging tables or each other at event scale, and are
-  rebuilt in full on every run.
+- **Incremental by default.** Heavy intermediate models are `insert_overwrite`, partitioned by day; each run recomputes whole days, so window functions stay correct.
+- **Rebuild bounds from partition metadata.** Heavy models read `INFORMATION_SCHEMA.PARTITIONS` (free metadata) to find upstream partitions modified after their own last write, instead of scanning an ingestion column; the bound query for the gap-filled models went from a full scan of raw `loaded_at` to 387 bytes. Light event-ledger models keep a cheap watermark (max `ingested_at` over their own last two partitions); mixed models take the earlier of the two.
+- **Checkpoint tables (`ck_*`)** store end-of-day state, so forward fills, compliance hysteresis and excursion phase numbering continue exactly across days.
+- **Excursions** (`int_temperature_excursion_events_slice` + checkpoint): phases split whenever compliance status or downtime state changes; each excursion carries `excursion_start_ts` and `excursion_primary_cause` (the cause of its first out-of-spec phase).
+- **Verification.** Incremental runs are compared with full refreshes from chosen cutoffs (`dbt_project/test_helpers/`). End to end: zero-cost clones of all dev tables, one simulated new day pushed through every stage, each stage detecting the change by itself; 0 differing rows against prod from raw through derived (marts differ only in float last bits and run timestamps).
+- **Backfill** runs in 15-day batches (`bq/run_backfill_chain.sh`, resumable); every model has a `batch_end` upper bound, so a batch never reads past its window.
+- **Retention.** `bq/trim_retention.sh` keeps the latest 14 days of `int_telemetry_sensor_gap_filled`, `int_telemetry_derived` and its checkpoint (derived 1,967 → 29 GiB, gap-filled 1,295 → 18.3 GiB). The sparse pivot keeps full history, so derived can be rebuilt without going back to raw.
+- **Tests** on the big tables are bounded to the last 5 days of partitions; run them over all history with `--vars '{test_full_history: true}'`.
 - `ingested_at` is the max over every input of a row, so late-arriving data re-triggers its own day.
-- `chain_test.sh`, `hourly_test.sh` and `mart_test.sh` compare per-day fingerprints of an
-  incremental run against a snapshot of a full refresh.
-- Seeds (`dbt_project/seeds`) are generated from the simulator configs:
-  `python simulation/generate_dbt_seeds.py` (run it from `simulation/`).
-- Sensor tags are configuration-driven (`telemetry_sensor_tags` / `batch_sensor_tags` in
-  `dbt_project.yml` plus `seed_sensor_polling_config`). A singular test,
-  `assert_sensor_tags_consistent`, fails the build if a raw tag is missing from either, so a
-  rename cannot silently drop rows.
+- Sensor tags are configuration-driven; `assert_sensor_tags_consistent` fails the build if a raw tag is missing, so a rename cannot silently drop rows.
+- Seeds are generated from the simulator configs: `python simulation/generate_dbt_seeds.py` (run it from `simulation/`).
 
 ## Running
 
@@ -154,45 +188,33 @@ flowchart LR
    can run in parallel. Configuration lives in `simulation/configs/`.
    Dependencies include numpy, numba, pandas, pyarrow, CoolProp, timezonefinder, reverse_geocoder
    and pycountry. Numba compilation is cached automatically (about a minute on a cold start).
-2. Load the raw parquet tables into a BigQuery dataset named `coldchain_raw` with the helpers in
-   `bq/`: `bash bq/create_tables.sh` once, then
-   `bash bq/load_chunks.sh simulation/runs/location_1 <first> <last>` (see `bq/README.md`).
-3. `cd dbt_project && dbt deps && dbt seed && dbt build` with a profile named `coldchain_pipeline`.
+2. Load: `bash bq/create_tables.sh` once, then
+   `BUCKET=gs://<your-bucket> bash bq/load_via_gcs.sh simulation/runs/location_1`
+   (`DRY_RUN=1` verifies the manifest and prints the plan; see `bq/README.md`).
+3. dbt: `cd dbt_project && dbt deps && dbt seed && dbt build` with a profile named `coldchain_pipeline`.
    The source project and dataset names are in `dbt_project/models/staging/sources.yml`.
+   For a long history, run the intermediate chain in batches with `bash bq/run_backfill_chain.sh`
+   (inside tmux; `START=` overrides the start date), then `bash bq/run_marts_chain.sh`, then
+   `bash bq/trim_retention.sh`.
+4. Dashboard: see `dashboard/README.md` (Evidence, deployed to Cloud Run with `dashboard/deploy.sh`).
 
 ## Status
 
-Work in progress. The simulator, the raw layer and the BigQuery loading are working. The dbt marts
-for the facility's core operations (room conditions, compressor and humidifier cycles, doors,
-downtime, temperature compliance, inventory and orders) are built, and so are the defrost,
-compressor-cycle and low-pressure trip facts. The incremental chain is checked against full
-refreshes, including the models that need state from earlier days. Column-level tests
-(`schema.yml`) and the dashboard are the current work.
-
-Evaporator frost, electric defrost, low-pressure trips and the airflow interlock were added to the
-simulator later, motivated by a separate long-running contract project in DataAnnotation. They are
-exported as raw tables (`defrost_events`, and `lp_trip_events` for low-pressure trips) and
-telemetry (`t_coil_evap_c`, `evap_air_velocity_m_s`). Every compressor state change in
-`compressor_events` carries a `switch_reason` (thermostat, defrost, downtime, low-pressure trip,
-airflow interlock), and the reason codes are decoded in the marts through seeds generated from the
-simulator config. The dbt layer ingests all of this and builds defrost-cycle, compressor-cycle and trip-episode facts
-from it. The low-pressure trip models have only been run on empty data so far, because the
-simulated history does not yet contain trips; a run that triggers them is still to do.
-
-This repository started as a Data Engineering Zoomcamp project. The submitted version is tagged
-[`zoomcamp-submission`](../../tree/zoomcamp-submission). The current version is a complete, ground-up rewrite built for much larger data volumes and incremental processing.
+- The batch pipeline is complete: simulator, raw layer, GCS lake, incremental dbt chain, 341/341 tests, live dashboard.
+- Next steps (see the roadmap): an unattended daily run (Kestra triggering simulate, load and dbt jobs), a simulator Docker image, then CI and Terraform. A streaming version (Kafka, Spark) is a separate later track.
+- The frost/defrost model, low-pressure trips and the airflow interlock were added later, for a DataAnnotation task where I adapted the simulator to a clinical cold-storage setting to stress-test an AI model. The current version inherited them and tests them fully. Low-pressure trips, however, need several parts of the refrigeration hardware to go wrong at once: the DataAnnotation task forced equipment failures, but I chose not to force this one in the ~3-year, 4-location run, so the LP-trip models are only verified on empty data.
+- This repository started as a Data Engineering Zoomcamp project. The submitted version is tagged [`zoomcamp-submission`](../../tree/zoomcamp-submission). The current version is a ground-up rewrite built for much larger data volumes and incremental processing.
 
 ## Roadmap
 
-Items are listed in the order planned. Done means merged and checked against a full refresh or a test.
-
 | # | Item | Status |
 |---|---|---|
-| 1 | **Incremental processing for the window-function models**: the large intermediate models run as day-partitioned `insert_overwrite` models. The two that need history from earlier days carry state across the day boundary in a seed row (`int_temperature_excursion_events_enriched`, `int_door_recovery_events`). Each was checked by starting an incremental run from chosen days and comparing it with a full refresh (`dbt_project/test_helpers/`). | Done |
-| 2 | **Defrost and low-pressure trip analytics in dbt**: wire the new raw tables into the existing models. Classify every compressor stop by cause using `switch_reason`; defrost and trip windows in the state timeline; defrost recovery and cause attribution in the compliance models; per-defrost, per-trip and per-compressor-cycle fact tables; a shared `int_telemetry_derived` model that `fct_compressor_performance` filters. Checkpoint tables (`ck_*`) seed the forward-fill models so incremental runs match a full refresh. Verified on a full refresh of two locations over 30 days, and by incremental-versus-full comparisons from chosen cutoffs. The low-pressure trip path is only verified on empty data, because the simulated history contains no trips yet. | Done |
-| 3 | **Docker**: one simulator image, used locally with Compose, in CI and later as a cloud job. | Planned |
-| 4 | **History generation**: simulate a long history for several locations as consecutive daily chunks (one UTC day each; daily mode and multi-location support are in the simulator) and load it into BigQuery. | Planned |
-| 5 | **Unattended daily run**: Kestra triggers separate jobs that simulate the next day, load it behind completeness gates and run dbt, with state kept in versioned storage. | Planned |
-| 6 | **Tests and dashboard**: `schema.yml` with column tests, defrost/trip sanity tests, ground-truth checks (singular dbt tests that recompute mart figures from the simulator's raw event ledgers and require them to match), and an Evidence.dev dashboard. | In progress |
-| 7 | **CI and infrastructure as code**: GitHub Actions for tests and `dbt build`; Terraform for the bucket, BigQuery tables and service accounts. | Planned |
-| 8 | **v2, streaming and Spark** (separate track, started only after the batch pipeline above is complete): the simulator streams its output through Kafka into Spark Structured Streaming, and the streaming results are reconciled with the BigQuery marts for the same days. A second, reduced physics-only version of the simulator could run next to the full one as a digital twin-style reference model: the full simulator, with its deliberately imperfect telemetry, plays the role of the real plant, and the reduced model's deviations from it are monitored. This is digital twin-style only, a simulation-based comparison, since there is no physical plant behind the data. | Planned, not started |
+| 1 | **Incremental processing**: day-partitioned `insert_overwrite` models; checkpoint tables carry window state across days; rebuild bounds from partition metadata; every stage checked against a full refresh. | Done |
+| 2 | **Defrost and low-pressure trip analytics in dbt**: compressor stops classified by `switch_reason`; defrost and trip windows in the state timeline; downtime-aware excursion attribution; defrost-cycle, trip-episode and compressor-cycle facts. | Done |
+| 3 | **History generation**: four locations, 2024-01-01 to 2026-11-27, as consecutive daily chunks (17.76 billion raw telemetry rows). | Done |
+| 4 | **Tests and dashboard**: column and singular tests (341 passing) and a public Evidence dashboard. | Done |
+| 5 | **Reconciliation tests**: singular tests that recount mart events from the staged raw ledgers and require them to match (compressor starts, defrost starts, one batch per ledger batch, every pallet linked to an existing order). | Done |
+| 6 | **Docker**: dashboard container on Cloud Run (done); one simulator image for Compose, CI and a cloud job (planned). | Partly done |
+| 7 | **Unattended daily run**: Kestra triggers jobs that simulate the next day, load it behind completeness gates and run dbt, with state in versioned storage. | Planned |
+| 8 | **CI and infrastructure as code**: GitHub Actions for tests and `dbt build`; Terraform for the bucket, BigQuery tables and service accounts. | Planned |
+| 9 | **v2, streaming and Spark** (separate track): the simulator streams through Kafka into Spark Structured Streaming; results reconciled with the BigQuery marts for the same days. | Planned, not started |

@@ -28,3 +28,12 @@ place, `ALTER TABLE <dataset>.compressor_events ADD COLUMN switch_reason INT64`,
 rerun `bash bq/create_tables.sh`, then reload your chunks. To keep an existing dataset untouched, point
 `DATASET` at a new one: create it first with `bq mk --dataset --location=<same as the other datasets>
 <project>:<dataset>`, then run the two scripts with `DATASET=<dataset>`.
+
+## Backfill and retention
+
+```bash
+bash bq/run_backfill.sh             # dbt in 15-day batches over the intermediate chain; resumes from logs/backfill_next_start.txt
+START=2024-01-16 END=2026-11-28 bash bq/run_backfill.sh   # force a window
+DRY=1 bash bq/trim_retention.sh     # print what the retention trim would delete
+bash bq/trim_retention.sh           # delete day-partitions older than latest - KEEP_DAYS (default 14)
+```
