@@ -1,0 +1,5 @@
+project:
+  name: Cold-chain Pipeline
+  evidence: "0.9.1"
+
+pages: ./pages
