@@ -66,13 +66,18 @@ The marts and the dashboard answer the questions a cold-storage operator, or the
 
 ### What it costs to run
 
-| Item (all four sites) | USD/month |
-|---|---|
-| BigQuery storage | ~7.90 |
-| GCS lake | ~2.07 |
-| Daily dbt runs (estimate) | 3–4.50 |
-| Cloud Run dashboard (scales to zero) | ~0 |
-| **Total** | **~13–15** |
+Measured at list price, all four sites:
+
+| Item | USD/month now | Long term¹ |
+|---|---|---|
+| BigQuery storage (physical billing) | 7.79 | ~4.46 |
+| GCS lake | 2.07 | 2.07 |
+| **Storage subtotal** | **9.86** | **~6.53** |
+| Daily run: `dbt build`, 70 models + 341 tests (21.4 GiB billed/day) | 3.91 | 3.91 |
+| Cloud Run dashboard (scales to zero) | ~0 | ~0 |
+| **Total** | **~13.77** | **~10.44** |
+
+¹ Partitions unmodified for 90 days are billed at half the storage rate.
 
 ## About the data
 
